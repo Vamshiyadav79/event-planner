@@ -91,7 +91,7 @@ function App() {
     <AuthContext.Provider value={{ user, login, logout }}>
       <Router>
         <Toaster position="top-right" toastOptions={{
-          style: { fontFamily: 'Manrope', borderRadius: '12px', background: '#1B3C35', color: '#fff' }
+          style: { fontFamily: 'DM Sans', borderRadius: '12px', background: '#1B3C35', color: '#fff' }
         }} />
         <Routes>
           <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Landing />} />

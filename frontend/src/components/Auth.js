@@ -6,6 +6,8 @@ import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
 const API = process.env.REACT_APP_BACKEND_URL;
+const F = 'Playfair Display, serif';
+const B = 'DM Sans, sans-serif';
 
 export default function Auth() {
   const [searchParams] = useSearchParams();
@@ -49,16 +51,18 @@ export default function Auth() {
         transition={{ duration: 0.5 }}
         style={{ width: '100%', maxWidth: 440 }}
       >
-        <button data-testid="back-to-home-btn" onClick={() => navigate('/')} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', color: '#6B6A68', fontFamily: 'Manrope', fontSize: 14, fontWeight: 500, marginBottom: 32 }}>
+        <button data-testid="back-to-home-btn" onClick={() => navigate('/')} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', color: '#6B6A68', fontFamily: B, fontSize: 14, fontWeight: 500, marginBottom: 32 }}>
           <ArrowLeft size={18} /> Back to home
         </button>
 
         <div style={{ background: 'white', borderRadius: 24, padding: 40, border: '1px solid #E5E1D8', boxShadow: '0 8px 30px rgba(0,0,0,0.04)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <Sparkles size={22} color="#1B3C35" />
-            <span style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: 22, fontWeight: 700, color: '#1B3C35' }}>EventCraft</span>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: '#1B3C35', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Sparkles size={18} color="#C05A44" />
+            </div>
+            <span style={{ fontFamily: F, fontSize: 20, fontWeight: 700, color: '#1B3C35' }}>EventCraft</span>
           </div>
-          <h2 data-testid="auth-heading" style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: 32, fontWeight: 500, color: '#1A1A1A', marginBottom: 8 }}>
+          <h2 data-testid="auth-heading" style={{ fontFamily: F, fontSize: 30, fontWeight: 700, color: '#1A1A1A', marginBottom: 8 }}>
             {isRegister ? 'Create your account' : 'Welcome back'}
           </h2>
           <p style={{ fontSize: 14, color: '#6B6A68', marginBottom: 32 }}>
@@ -114,7 +118,7 @@ export default function Auth() {
               data-testid="auth-submit-btn"
               type="submit"
               disabled={loading}
-              style={{ width: '100%', background: '#1B3C35', color: 'white', border: 'none', borderRadius: 12, padding: '12px 24px', fontWeight: 600, fontSize: 15, cursor: loading ? 'not-allowed' : 'pointer', fontFamily: 'Manrope', opacity: loading ? 0.7 : 1, transition: 'all 0.2s' }}
+              style={{ width: '100%', background: '#1B3C35', color: 'white', border: 'none', borderRadius: 12, padding: '12px 24px', fontWeight: 600, fontSize: 15, cursor: loading ? 'not-allowed' : 'pointer', fontFamily: B, opacity: loading ? 0.7 : 1, transition: 'all 0.2s' }}
             >
               {loading ? 'Please wait...' : isRegister ? 'Create Account' : 'Sign In'}
             </button>
@@ -125,7 +129,7 @@ export default function Auth() {
             <button
               data-testid="toggle-auth-mode-btn"
               onClick={() => setIsRegister(!isRegister)}
-              style={{ background: 'none', border: 'none', color: '#1B3C35', fontWeight: 600, cursor: 'pointer', fontFamily: 'Manrope', fontSize: 14 }}
+              style={{ background: 'none', border: 'none', color: '#1B3C35', fontWeight: 600, cursor: 'pointer', fontFamily: B, fontSize: 14 }}
             >
               {isRegister ? 'Sign In' : 'Sign Up'}
             </button>
