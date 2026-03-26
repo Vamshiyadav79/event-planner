@@ -1,0 +1,116 @@
+{
+  "theme": "light",
+  "archetype": "1_organic_and_earthy",
+  "emotion": "Premium, calm, highly organized, and deeply trustworthy. The stress of event planning should melt away in the UI.",
+  "colors": {
+    "background_primary": "#F9F8F6",
+    "background_secondary": "#F3F0EA",
+    "surface": "#FFFFFF",
+    "primary": "#1B3C35",
+    "primary_hover": "#2C5545",
+    "accent": "#C05A44",
+    "accent_hover": "#D36D56",
+    "text_primary": "#1A1A1A",
+    "text_secondary": "#6B6A68",
+    "border": "#E5E1D8",
+    "success": "#3A6351",
+    "warning": "#E2A03F",
+    "error": "#B84B4B"
+  },
+  "typography": {
+    "fonts": {
+      "heading": "Cormorant Garamond",
+      "body": "Manrope"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none font-medium",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight leading-tight",
+      "h3": "text-xl sm:text-2xl tracking-tight",
+      "h4": "text-lg sm:text-xl font-medium",
+      "body": "text-base leading-relaxed text-[#6B6A68]",
+      "small": "text-sm text-[#6B6A68]",
+      "overline": "text-xs tracking-[0.2em] uppercase font-semibold text-[#1B3C35]"
+    }
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "p-1, p-2, p-4, p-6, p-8, p-12, p-16, p-20, p-24, p-32",
+    "landing_page_padding": "py-24 md:py-32",
+    "dashboard_padding": "p-6 md:p-8",
+    "border_radius": "rounded-2xl",
+    "shadows": {
+      "subtle": "shadow-[0_8px_30px_rgb(0,0,0,0.04)]",
+      "hover": "shadow-[0_20px_40px_rgb(0,0,0,0.08)]"
+    }
+  },
+  "grids": {
+    "marketing": {
+      "type": "bento_tetris",
+      "structure": "grid-cols-1 md:grid-cols-8 lg:grid-cols-12 gap-8 md:gap-12"
+    },
+    "dashboard": {
+      "type": "control_room",
+      "structure": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#1B3C35] text-white hover:bg-[#2C5545] transition-colors rounded-full px-8 py-3 font-medium",
+      "secondary": "bg-[#F3F0EA] text-[#1A1A1A] hover:bg-[#E5E1D8] transition-colors rounded-full px-8 py-3 font-medium",
+      "outline": "border border-[#E5E1D8] text-[#1A1A1A] hover:bg-[#F9F8F6] transition-colors rounded-full px-8 py-3 font-medium"
+    },
+    "cards": {
+      "style": "bg-white border border-[#E5E1D8] rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow"
+    },
+    "inputs": {
+      "style": "bg-white border border-[#E5E1D8] rounded-xl px-4 py-2 focus:ring-2 focus:ring-[#1B3C35]/20 focus:border-[#1B3C35] outline-none transition-all"
+    }
+  },
+  "motion": {
+    "hover": "transition-all duration-300 ease-in-out",
+    "page_entrance": "framer-motion staggered fade-up",
+    "micro_interactions": "scale-[1.02] on hover for cards"
+  },
+  "media": {
+    "hero_image": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/0242958f-8bd0-4219-b549-4730d9c3629a/images/fcc9ffc24863639633685204d1817bf2332385b9f227914c4b524f13dc8a8d44.png",
+      "description": "Elegant gala dinner setup, use in the landing page hero section with a subtle black/30 overlay if text is placed on it."
+    },
+    "feature_corporate": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/0242958f-8bd0-4219-b549-4730d9c3629a/images/bca2443f320d535947a1bbb090b855923c25a014f0f2b4149d332f47fde60cc9.png",
+      "description": "Modern corporate event hall, use in the features section to highlight corporate event support."
+    },
+    "feature_social": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/0242958f-8bd0-4219-b549-4730d9c3629a/images/e8296bd5f80e66e86232e6050f6007bc670dd737039397ac20f516e4d1fc37f5.png",
+      "description": "Close-up of table setting arrangement, use to highlight seating arrangements or wedding planning features."
+    },
+    "texture_background": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/0242958f-8bd0-4219-b549-4730d9c3629a/images/de3138e63bf82798ba25216e4cd76e686f16ec6579b65a545d77dc81b57a3c31.png",
+      "description": "Organic sand texture, use as a background for testimonial sections or deep-dive feature blocks to break up solid colors."
+    },
+    "avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1576558656222-ba66febe3dec?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTJ8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0JTIwc21pbGluZ3xlbnwwfHx8fDE3NzQ0ODI1MDd8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Testimonial Avatar 1"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1672527838035-90ae2ad2e813?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTJ8MHwxfHNlYXJjaHwzfHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0JTIwc21pbGluZ3xlbnwwfHx8fDE3NzQ0ODI1MDd8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Testimonial Avatar 2"
+      },
+      {
+        "url": "https://images.pexels.com/photos/30004323/pexels-photo-30004323.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Testimonial Avatar 3"
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Use Lucide-react for all icons. For 'Trusted By' section logos, use Lucide shapes (Hexagon, Triangle, Circle) next to bold text (e.g. 'Acme Corp').",
+    "Strictly follow the color codes for surfaces, backgrounds, text, and primary actions.",
+    "Add 'data-testid' to ALL interactive elements (buttons, inputs, links, tabs, dialog triggers) using kebab-case role-based names.",
+    "Do NOT use 'Inter' for headings. Ensure Google Fonts (Cormorant Garamond and Manrope) are imported in index.css.",
+    "For the Landing Page, use generous padding (py-24 to py-32) and the 'bento_tetris' grid strategy. Do not rely on Shadcn cards for marketing sections; use raw HTML/Tailwind.",
+    "For the Dashboard, use the 'control_room' grid strategy, tight gaps (gap-6), and a collapsible sidebar navigation.",
+    "Implement Google Calendar sync integration visual indicators (e.g., 'Sync with Google' button with a calendar icon).",
+    "Include specific dashboards/pages for: Event Dashboard, Vendor Management, Budget Tracker, Guest List/RSVP, Timeline/Checklist, and Seating Arrangements.",
+    "No teal or purple color scheme. Stay faithful to the defined earthy, organic palette."
+  ]
+}

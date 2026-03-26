@@ -1,0 +1,233 @@
+.loader {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #E5E1D8;
+  border-top-color: #1B3C35;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.6s ease-out forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+.animate-slide-in {
+  animation: slideInRight 0.4s ease-out forwards;
+}
+
+.stagger-1 { animation-delay: 0.1s; opacity: 0; }
+.stagger-2 { animation-delay: 0.2s; opacity: 0; }
+.stagger-3 { animation-delay: 0.3s; opacity: 0; }
+.stagger-4 { animation-delay: 0.4s; opacity: 0; }
+.stagger-5 { animation-delay: 0.5s; opacity: 0; }
+
+/* Sidebar */
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  color: #6B6A68;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.sidebar-link:hover {
+  background: #F3F0EA;
+  color: #1A1A1A;
+}
+
+.sidebar-link.active {
+  background: #1B3C35;
+  color: white;
+}
+
+/* Cards hover */
+.card-hover {
+  transition: all 0.3s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px rgb(0 0 0 / 0.08);
+}
+
+/* Status badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.badge-planning { background: #EBF0EE; color: #1B3C35; }
+.badge-in-progress { background: #FFF3E0; color: #E2A03F; }
+.badge-completed { background: #E8F5E9; color: #3A6351; }
+.badge-cancelled { background: #FFEBEE; color: #B84B4B; }
+
+.badge-pending { background: #F3F0EA; color: #6B6A68; }
+.badge-confirmed { background: #E8F5E9; color: #3A6351; }
+.badge-declined { background: #FFEBEE; color: #B84B4B; }
+
+/* Modal backdrop */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(4px);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.2s ease;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 20px;
+  padding: 32px;
+  max-width: 560px;
+  width: 90%;
+  max-height: 85vh;
+  overflow-y: auto;
+  animation: fadeInUp 0.3s ease;
+}
+
+/* Input styling */
+.form-input {
+  width: 100%;
+  background: white;
+  border: 1px solid #E5E1D8;
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-size: 14px;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+.form-input:focus {
+  border-color: #1B3C35;
+  box-shadow: 0 0 0 3px rgba(27, 60, 53, 0.1);
+}
+
+.form-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1A1A1A;
+  margin-bottom: 6px;
+}
+
+/* Table styling */
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.data-table th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #6B6A68;
+  border-bottom: 1px solid #E5E1D8;
+  background: #F9F8F6;
+}
+
+.data-table td {
+  padding: 12px 16px;
+  font-size: 14px;
+  border-bottom: 1px solid #F3F0EA;
+}
+
+.data-table tr:hover td {
+  background: #F9F8F6;
+}
+
+/* Progress bar */
+.progress-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #F3F0EA;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.5s ease;
+}
+
+/* Tab styling */
+.tab-btn {
+  padding: 8px 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: #6B6A68;
+}
+
+.tab-btn:hover {
+  background: #F3F0EA;
+  color: #1A1A1A;
+}
+
+.tab-btn.active {
+  background: #1B3C35;
+  color: white;
+}
+
+/* Seating table visual */
+.seating-table {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #F3F0EA;
+  border: 2px solid #E5E1D8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.seating-table:hover {
+  border-color: #1B3C35;
+  transform: scale(1.05);
+}
