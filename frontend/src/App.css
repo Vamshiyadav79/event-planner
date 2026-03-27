@@ -95,3 +95,7 @@
 /* Category icons */
 .ec-cat-icon { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
 
+/* Modal glow (premium) */
+.ec-modal-glow { box-shadow: 0 0 0 1px var(--accent-soft), 0 8px 40px rgba(37, 99, 235, 0.12), 0 2px 16px rgba(0,0,0,0.08); }
+[data-theme="dark"] .ec-modal-glow { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 8px 40px rgba(59, 130, 246, 0.15), 0 2px 16px rgba(0,0,0,0.4); }
+

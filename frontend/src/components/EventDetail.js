@@ -7,7 +7,8 @@ import {
   Armchair, Plus, Trash2, Edit3, Save, X, Clock, MapPin,
   Link2, Send, Bell, Copy, Crown, Search, ChevronDown, ChevronUp,
   UserPlus, CreditCard, Banknote, Wallet, CircleDollarSign,
-  UtensilsCrossed, Music, Camera, Flower2, Truck, Shield, Monitor, Package
+  UtensilsCrossed, Music, Camera, Flower2, Truck, Shield, Monitor, Package,
+  Circle, RectangleHorizontal, Hash
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -57,7 +58,7 @@ export default function EventDetail() {
   const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' });
   const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' });
-  const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', guests: [], notes: '' });
+  const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', quantity: 1, guests: [], notes: '' });
   const [mlEmail, setMlEmail] = useState('');
   const [nudgeType, setNudgeType] = useState('rsvp_reminder');
   const [nudgeMsg, setNudgeMsg] = useState('');
@@ -99,7 +100,22 @@ export default function EventDetail() {
   const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
   const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, gf); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' }); load(); toast.success('Guest added'); };
   const addTask = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/tasks`, tf); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' }); load(); toast.success('Task added'); };
-  const addTable = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/seating`, sf); setModal(null); setSf({ table_name: '', capacity: 8, shape: 'round', guests: [], notes: '' }); load(); toast.success('Table added'); };
+  const addTable = async e => {
+    e.preventDefault();
+    const qty = Math.max(1, Math.min(sf.quantity || 1, 50));
+    try {
+      const promises = [];
+      for (let i = 0; i < qty; i++) {
+        const name = qty > 1 ? `${sf.table_name} ${i + 1}` : sf.table_name;
+        promises.push(api.post(`/api/events/${eventId}/seating`, { table_name: name, capacity: sf.capacity, shape: sf.shape, guests: [], notes: '' }));
+      }
+      const results = await Promise.all(promises);
+      setSeating(prev => [...prev, ...results]);
+      setModal(null);
+      setSf({ table_name: '', capacity: 8, shape: 'round', quantity: 1, guests: [], notes: '' });
+      toast.success(qty > 1 ? `${qty} tables added` : 'Table added');
+    } catch (err) { toast.error(err.message); }
+  };
 
   const toggleTask = async task => {
     await api.put(`/api/events/${eventId}/tasks/${task.task_id}`, { ...task, status: task.status === 'completed' ? 'pending' : 'completed' });
@@ -301,7 +317,7 @@ export default function EventDetail() {
       {/* Modals */}
       {modal && (
         <div className="ec-modal-overlay" onClick={() => setModal(null)}>
-          <div className="ec-modal" onClick={e => e.stopPropagation()}>
+          <div className={modal === 'seating' ? 'ec-modal ec-glass ec-modal-glow' : 'ec-modal'} onClick={e => e.stopPropagation()} style={modal === 'seating' ? { maxWidth: 440 } : undefined}>
             {modal === 'vendor' && <ModalForm title="Add Vendor" onSubmit={addVendor} onCancel={() => setModal(null)}>
               <FI l="Name" v={vf.name} s={v => setVf({...vf, name: v})} r tid="vendor-name-input" />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -355,13 +371,9 @@ export default function EventDetail() {
               </div>
               <FI l="Assigned To" v={tf.assigned_to} s={v => setTf({...tf, assigned_to: v})} />
             </ModalForm>}
-            {modal === 'seating' && <ModalForm title="Add Table" onSubmit={addTable} onCancel={() => setModal(null)}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FI l="Table Name" v={sf.table_name} s={v => setSf({...sf, table_name: v})} r tid="table-name-input" />
-                <FI l="Capacity" v={sf.capacity} s={v => setSf({...sf, capacity: parseInt(v) || 8})} t="number" tid="table-capacity-input" />
-              </div>
-              <FS l="Shape" v={sf.shape} s={v => setSf({...sf, shape: v})} opts={TABLE_SHAPES} tid="table-shape-select" />
-            </ModalForm>}
+            {modal === 'seating' && (
+              <AddTableModal sf={sf} setSf={setSf} onSubmit={addTable} onCancel={() => setModal(null)} />
+            )}
           </div>
         </div>
       )}
@@ -907,6 +919,140 @@ function NudgeTab({ nudgeType, setNudgeType, nudgeMsg, setNudgeMsg, nudgeLoading
         </div>
       </div>
     </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   ADD TABLE MODAL (Premium)
+   ═══════════════════════════════════════════════════ */
+function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
+  const nameRef = useRef(null);
+  const qty = sf.quantity || 1;
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    const handler = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onCancel]);
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      onSubmit(e);
+    }
+  };
+
+  const shapes = [
+    { id: 'round', icon: <Circle size={18} />, label: 'Round' },
+    { id: 'rectangle', icon: <RectangleHorizontal size={18} />, label: 'Rectangular' },
+  ];
+
+  const previewNames = qty > 1
+    ? Array.from({ length: Math.min(qty, 4) }, (_, i) => `${sf.table_name || 'Table'} ${i + 1}`).join(', ') + (qty > 4 ? `, ... +${qty - 4} more` : '')
+    : null;
+
+  return (
+    <form onSubmit={onSubmit} onKeyDown={handleKeyDown}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+        <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
+          <Armchair size={18} />
+        </div>
+        <div>
+          <h3 data-testid="add-table-modal-title" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.2 }}>Add Table{qty > 1 ? 's' : ''}</h3>
+          <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Configure and add to your floor plan</p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Name + Quantity */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 10 }}>
+          <div>
+            <label className="ec-label">Table Name</label>
+            <input ref={nameRef} data-testid="table-name-input" className="ec-input" value={sf.table_name}
+              onChange={e => setSf({ ...sf, table_name: e.target.value })} required placeholder="e.g. Head Table" />
+          </div>
+          <div>
+            <label className="ec-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Hash size={10} /> Qty</label>
+            <input data-testid="table-quantity-input" className="ec-input" type="number" min={1} max={50}
+              value={sf.quantity} onChange={e => setSf({ ...sf, quantity: Math.max(1, parseInt(e.target.value) || 1) })}
+              style={{ textAlign: 'center' }} />
+          </div>
+        </div>
+
+        {/* Batch preview */}
+        {previewNames && (
+          <div data-testid="batch-preview" style={{ background: 'var(--accent-soft)', borderRadius: 8, padding: '8px 12px', fontSize: 11, color: 'var(--accent)', fontWeight: 500 }}>
+            Creates: {previewNames}
+          </div>
+        )}
+
+        {/* Shape Toggles */}
+        <div>
+          <label className="ec-label">Shape</label>
+          <div data-testid="shape-toggle-group" style={{ display: 'flex', gap: 8 }}>
+            {shapes.map(s => {
+              const active = sf.shape === s.id;
+              return (
+                <button key={s.id} type="button" data-testid={`shape-toggle-${s.id}`}
+                  onClick={() => setSf({ ...sf, shape: s.id })}
+                  style={{
+                    flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+                    padding: '14px 12px', borderRadius: 12, cursor: 'pointer', transition: 'all 0.2s',
+                    background: active ? 'var(--accent-soft)' : 'var(--bg)',
+                    border: `2px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                    color: active ? 'var(--accent)' : 'var(--text-muted)',
+                    boxShadow: active ? '0 0 0 3px var(--accent-soft)' : 'none',
+                  }}>
+                  {s.icon}
+                  <span style={{ fontSize: 11, fontWeight: active ? 600 : 400 }}>{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Capacity */}
+        <div>
+          <label className="ec-label">Seats per Table</label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button type="button" onClick={() => setSf({ ...sf, capacity: Math.max(1, sf.capacity - 1) })}
+              className="ec-btn ec-btn-secondary" style={{ width: 36, height: 36, padding: 0, justifyContent: 'center', borderRadius: 10, fontSize: 16, fontWeight: 700 }}>−</button>
+            <input data-testid="table-capacity-input" className="ec-input" type="number" min={1}
+              value={sf.capacity} onChange={e => setSf({ ...sf, capacity: Math.max(1, parseInt(e.target.value) || 8) })}
+              style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700, flex: 1 }} />
+            <button type="button" onClick={() => setSf({ ...sf, capacity: sf.capacity + 1 })}
+              className="ec-btn ec-btn-secondary" style={{ width: 36, height: 36, padding: 0, justifyContent: 'center', borderRadius: 10, fontSize: 16, fontWeight: 700 }}>+</button>
+          </div>
+          <p style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textAlign: 'center' }}>Industry standard: 8 seats</p>
+        </div>
+
+        {/* Mini preview */}
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0' }}>
+          <div style={{
+            width: sf.shape === 'rectangle' ? 72 : 56, height: 56,
+            borderRadius: sf.shape === 'round' ? '50%' : 10,
+            background: 'var(--accent-soft)', border: '2px solid var(--accent)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column',
+            transition: 'all 0.3s ease',
+          }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{sf.table_name || '...'}</span>
+            <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>0/{sf.capacity}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Enter to add · Esc to cancel</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
+          <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary">
+            <Plus size={14} /> Add {qty > 1 ? `${qty} Tables` : 'Table'}
+          </button>
+        </div>
+      </div>
+    </form>
   );
 }
 
