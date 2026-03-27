@@ -98,6 +98,7 @@ class GuestCreate(BaseModel):
     plus_one: bool = False
     plus_one_name: str = ""
     plus_one_meal: str = ""
+    dependents: list = []
     table_number: Optional[int] = None
     notes: str = ""
 
@@ -378,7 +379,7 @@ async def patch_guest(event_id: str, guest_id: str, request: Request, user=Depen
     body = json.loads(raw) if raw else {}
     if not body:
         raise HTTPException(status_code=400, detail="No fields to update")
-    allowed = {"name", "email", "phone", "rsvp_status", "meal_preference", "plus_one", "plus_one_name", "plus_one_meal", "table_number", "notes"}
+    allowed = {"name", "email", "phone", "rsvp_status", "meal_preference", "plus_one", "plus_one_name", "plus_one_meal", "dependents", "table_number", "notes"}
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
         raise HTTPException(status_code=400, detail="No valid fields")

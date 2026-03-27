@@ -8,7 +8,7 @@ import {
   Link2, Send, Bell, Copy, Crown, Search, ChevronDown, ChevronUp,
   UserPlus, CreditCard, Banknote, Wallet, CircleDollarSign,
   UtensilsCrossed, Music, Camera, Flower2, Truck, Shield, Monitor, Package,
-  Circle, RectangleHorizontal, Hash, Mail, Phone
+  Circle, RectangleHorizontal, Hash, Mail, Phone, MessageCircle, ChevronRight, AlertCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -26,6 +26,7 @@ const TABS = [
 const STATUS_OPTIONS = ['planning', 'in_progress', 'completed', 'cancelled'];
 const RSVP_OPTIONS = ['pending', 'confirmed', 'declined', 'maybe'];
 const RSVP_COLORS = { pending: 'ec-badge-yellow', confirmed: 'ec-badge-green', declined: 'ec-badge-red', maybe: 'ec-badge-blue' };
+const MEAL_OPTIONS = ['', 'Beef', 'Chicken', 'Fish', 'Vegetarian', 'Vegan', 'Gluten-Free'];
 const VENDOR_CATS = ['Venue', 'Catering', 'Photography', 'Music/DJ', 'Florist', 'Decor', 'Transportation', 'Security', 'AV Equipment', 'Other'];
 const VENDOR_STATUSES = ['inquiry', 'negotiating', 'contract_sent', 'booked', 'completed'];
 const VENDOR_STATUS_COLORS = {
@@ -65,7 +66,7 @@ export default function EventDetail() {
   const [modal, setModal] = useState(null);
   const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'inquiry', notes: '' });
   const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' });
-  const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' });
+  const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' });
   const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', quantity: 1, guests: [], notes: '' });
   const [mlEmail, setMlEmail] = useState('');
@@ -151,7 +152,7 @@ export default function EventDetail() {
     } catch (e) { toast.error(e.message); }
   };
   const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
-  const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, gf); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' }); load(); toast.success('Guest added'); };
+  const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, { ...gf, plus_one: gf.dependents.length > 0 }); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' }); load(); toast.success('Guest added'); };
   const addTask = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/tasks`, tf); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' }); load(); toast.success('Task added'); };
   const addTable = async e => {
     e.preventDefault();
@@ -326,7 +327,7 @@ export default function EventDetail() {
           {/* ── GUESTS (Interactive) ── */}
           {tab === 'guests' && (
             <GuestsTab
-              guests={guests} cG={cG}
+              guests={guests} cG={cG} event={event}
               editingGuest={editingGuest} setEditingGuest={setEditingGuest}
               expandedGuest={expandedGuest} setExpandedGuest={setExpandedGuest}
               patchGuest={patchGuest} onAdd={() => setModal('guest')}
@@ -394,21 +395,36 @@ export default function EventDetail() {
               <FI l="Name" v={gf.name} s={v => setGf({...gf, name: v})} r tid="guest-name-input" />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <FI l="Email" v={gf.email} s={v => setGf({...gf, email: v})} tid="guest-email-input" />
+                <FI l="Phone" v={gf.phone} s={v => setGf({...gf, phone: v})} tid="guest-phone-input" />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <FS l="RSVP" v={gf.rsvp_status} s={v => setGf({...gf, rsvp_status: v})} opts={RSVP_OPTIONS} tid="guest-rsvp-select" />
+                <FS l="Meal" v={gf.meal_preference} s={v => setGf({...gf, meal_preference: v})} opts={MEAL_OPTIONS} tid="guest-meal-select" />
               </div>
-              <FI l="Meal Preference" v={gf.meal_preference} s={v => setGf({...gf, meal_preference: v})} />
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13 }}>
-                  <input type="checkbox" checked={gf.plus_one} onChange={e => setGf({...gf, plus_one: e.target.checked})} style={{ accentColor: 'var(--accent)' }} />
-                  Has +1
-                </label>
-              </div>
-              {gf.plus_one && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, paddingLeft: 16, borderLeft: '2px solid var(--accent-soft)' }}>
-                  <FI l="+1 Name" v={gf.plus_one_name} s={v => setGf({...gf, plus_one_name: v})} tid="guest-plus-one-name" />
-                  <FI l="+1 Meal" v={gf.plus_one_meal} s={v => setGf({...gf, plus_one_meal: v})} tid="guest-plus-one-meal" />
+              <FI l="Notes / Allergies" v={gf.notes} s={v => setGf({...gf, notes: v})} tid="guest-notes-input" />
+              {/* Dependents */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <label className="ec-label" style={{ margin: 0 }}>Additional Guests</label>
+                  <button type="button" data-testid="add-dependent-btn"
+                    onClick={() => setGf({...gf, dependents: [...gf.dependents, { name: '', meal_preference: '' }]})}
+                    style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: '1px dashed var(--accent)', borderRadius: 6, padding: '3px 10px', fontSize: 11, color: 'var(--accent)', cursor: 'pointer' }}>
+                    <UserPlus size={11} /> Add Guest
+                  </button>
                 </div>
-              )}
+                {gf.dependents.map((dep, i) => (
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 28px', gap: 8, paddingLeft: 14, borderLeft: '2px solid var(--accent-soft)', marginBottom: 6 }}>
+                    <input data-testid={`dependent-name-${i}`} className="ec-input" placeholder="Guest name" value={dep.name}
+                      onChange={e => { const d = [...gf.dependents]; d[i] = {...d[i], name: e.target.value}; setGf({...gf, dependents: d}); }} />
+                    <select data-testid={`dependent-meal-${i}`} className="ec-input" value={dep.meal_preference || ''}
+                      onChange={e => { const d = [...gf.dependents]; d[i] = {...d[i], meal_preference: e.target.value}; setGf({...gf, dependents: d}); }}>
+                      {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
+                    </select>
+                    <button type="button" onClick={() => { const d = [...gf.dependents]; d.splice(i, 1); setGf({...gf, dependents: d}); }}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', padding: 0 }}><X size={14} /></button>
+                  </div>
+                ))}
+              </div>
             </ModalForm>}
             {modal === 'task' && <ModalForm title="Add Task" onSubmit={addTask} onCancel={() => setModal(null)}>
               <FI l="Title" v={tf.title} s={v => setTf({...tf, title: v})} r tid="task-title-input" />
@@ -861,21 +877,59 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
 }
 
 /* ═══════════════════════════════════════════════════
-   GUESTS TAB (Interactive with inline editing, RSVP dropdown, +1 sub-row)
+   GUESTS TAB (Unlimited dependents, meal dropdown, phone, auto-save, chevron expand)
    ═══════════════════════════════════════════════════ */
-function GuestsTab({ guests, cG, editingGuest, setEditingGuest, expandedGuest, setExpandedGuest, patchGuest, onAdd, onDelete }) {
+function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedGuest, setExpandedGuest, patchGuest, onAdd, onDelete }) {
+  const depCount = guests.reduce((s, g) => s + (g.dependents?.length || (g.plus_one ? 1 : 0)), 0);
+  const totalHeadcount = guests.length + depCount;
+
+  // Auto-save helper: patches on blur, no save button needed
+  const autoSave = (guestId, field, value) => {
+    patchGuest(guestId, { [field]: value });
+  };
+
+  // Add a new dependent to a guest
+  const addDependent = (guestId, currentDeps) => {
+    const deps = [...(currentDeps || []), { name: '', meal_preference: '' }];
+    patchGuest(guestId, { dependents: deps, plus_one: true });
+  };
+
+  // Update a dependent field
+  const updateDependent = (guestId, deps, idx, field, value) => {
+    const updated = [...deps];
+    updated[idx] = { ...updated[idx], [field]: value };
+    patchGuest(guestId, { dependents: updated });
+  };
+
+  // Remove a dependent
+  const removeDependent = (guestId, deps, idx) => {
+    const updated = [...deps];
+    updated.splice(idx, 1);
+    patchGuest(guestId, { dependents: updated, plus_one: updated.length > 0 });
+  };
+
+  // Get dependents: support both old (plus_one_name) and new (dependents array) format
+  const getDeps = (g) => {
+    if (g.dependents && g.dependents.length > 0) return g.dependents;
+    if (g.plus_one && g.plus_one_name) return [{ name: g.plus_one_name, meal_preference: g.plus_one_meal || '' }];
+    return [];
+  };
+
+  const hasDeps = (g) => getDeps(g).length > 0;
+
   return (
     <div>
       {/* RSVP Summary */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginBottom: 20 }}>
         {[
-          { l: 'Confirmed', v: cG, cls: 'ec-badge-green' },
-          { l: 'Pending', v: guests.filter(g => g.rsvp_status === 'pending').length, cls: 'ec-badge-yellow' },
-          { l: 'Declined', v: guests.filter(g => g.rsvp_status === 'declined').length, cls: 'ec-badge-red' },
-          { l: 'Plus Ones', v: guests.filter(g => g.plus_one).length, cls: 'ec-badge-blue' },
+          { l: 'Total Headcount', v: totalHeadcount },
+          { l: 'Confirmed', v: cG },
+          { l: 'Pending', v: guests.filter(g => g.rsvp_status === 'pending').length },
+          { l: 'Declined', v: guests.filter(g => g.rsvp_status === 'declined').length },
+          { l: 'Households w/ Guests', v: guests.filter(g => hasDeps(g)).length },
         ].map((s, i) => (
-          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
-            className="ec-glass" style={{ padding: 16, borderRadius: 14 }}>
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
+            className="ec-glass" style={{ padding: 14, borderRadius: 14 }}>
             <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.v}</p>
             <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.l}</p>
           </motion.div>
@@ -891,94 +945,167 @@ function GuestsTab({ guests, cG, editingGuest, setEditingGuest, expandedGuest, s
         <EmptyState icon={<Users size={32} />} title="No guests yet" desc="Add your first guest to start tracking RSVPs." />
       ) : (
         <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
-          <table className="ec-table">
-            <thead><tr><th>Name</th><th>Email</th><th>RSVP</th><th>Meal</th><th>+1</th><th></th></tr></thead>
+          <table className="ec-table ec-table-hover">
+            <thead><tr><th style={{ width: 28 }}></th><th>Name</th><th>Contact</th><th>RSVP</th><th>Meal</th><th>Notes</th><th></th></tr></thead>
             <tbody>
               {guests.map(g => {
                 const isEditing = editingGuest === g.guest_id;
                 const isExpanded = expandedGuest === g.guest_id;
+                const deps = getDeps(g);
+                const hasAnyDeps = deps.length > 0;
+
                 return (
                   <React.Fragment key={g.guest_id}>
-                    <tr data-testid={`guest-row-${g.guest_id}`}>
-                      <td>{isEditing ? (
-                        <input className="ec-inline-edit" defaultValue={g.name} autoFocus
-                          onBlur={e => { patchGuest(g.guest_id, { name: e.target.value }); setEditingGuest(null); }} />
-                      ) : <span style={{ fontWeight: 500, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>{g.name}</span>}</td>
+                    <tr data-testid={`guest-row-${g.guest_id}`}
+                      style={isEditing ? { background: 'var(--accent-soft)', boxShadow: 'inset 3px 0 0 var(--accent)' } : undefined}>
 
-                      <td>{isEditing ? (
-                        <input className="ec-inline-edit" defaultValue={g.email}
-                          onBlur={e => patchGuest(g.guest_id, { email: e.target.value })} />
-                      ) : <span style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>{g.email || '-'}</span>}</td>
+                      {/* Expand chevron */}
+                      <td style={{ width: 28, padding: '8px 4px' }}>
+                        {hasAnyDeps ? (
+                          <button data-testid={`expand-guest-${g.guest_id}`}
+                            onClick={() => setExpandedGuest(isExpanded ? null : g.guest_id)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(90deg)' : 'rotate(0)' }}>
+                            <ChevronRight size={14} />
+                          </button>
+                        ) : (
+                          <span style={{ width: 14, display: 'inline-block' }} />
+                        )}
+                      </td>
 
+                      {/* Name (auto-save on blur) */}
+                      <td>
+                        {isEditing ? (
+                          <input data-testid={`guest-name-edit-${g.guest_id}`} className="ec-inline-edit" defaultValue={g.name} autoFocus
+                            onBlur={e => autoSave(g.guest_id, 'name', e.target.value)} style={{ fontWeight: 600 }} />
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontWeight: 600, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>{g.name}</span>
+                            {hasAnyDeps && <span style={{ fontSize: 10, color: 'var(--text-muted)', background: 'var(--surface-hover)', borderRadius: 4, padding: '1px 5px' }}>+{deps.length}</span>}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Contact: email + phone + message icon */}
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          {isEditing ? (
+                            <>
+                              <input className="ec-inline-edit" defaultValue={g.email || ''} placeholder="Email" style={{ fontSize: 11, marginBottom: 2 }}
+                                onBlur={e => autoSave(g.guest_id, 'email', e.target.value)} />
+                              <input className="ec-inline-edit" defaultValue={g.phone || ''} placeholder="Phone" style={{ fontSize: 11 }}
+                                onBlur={e => autoSave(g.guest_id, 'phone', e.target.value)} />
+                            </>
+                          ) : (
+                            <>
+                              {g.email && <span style={{ fontSize: 11 }}>{g.email}</span>}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <span style={{ fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>
+                                  {g.phone || 'Add phone'}
+                                </span>
+                                {g.phone && (
+                                  <a data-testid={`msg-guest-${g.guest_id}`}
+                                    href={`https://wa.me/${g.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${g.name}, regarding ${event?.title || 'our event'}...`)}`}
+                                    target="_blank" rel="noopener noreferrer"
+                                    title="Send WhatsApp message" style={{ color: '#25D366', lineHeight: 1, flexShrink: 0 }}>
+                                    <MessageCircle size={12} />
+                                  </a>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* RSVP dropdown (always active, auto-saves) */}
                       <td>
                         <select data-testid={`rsvp-select-${g.guest_id}`}
                           className={`ec-badge ${RSVP_COLORS[g.rsvp_status] || 'ec-badge-gray'}`}
                           value={g.rsvp_status}
-                          onChange={e => patchGuest(g.guest_id, { rsvp_status: e.target.value })}
+                          onChange={e => autoSave(g.guest_id, 'rsvp_status', e.target.value)}
                           style={{ cursor: 'pointer', border: 'none', outline: 'none', appearance: 'auto', paddingRight: 4 }}>
                           {RSVP_OPTIONS.map(o => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
                         </select>
                       </td>
 
-                      <td>{isEditing ? (
-                        <input className="ec-inline-edit" defaultValue={g.meal_preference}
-                          onBlur={e => patchGuest(g.guest_id, { meal_preference: e.target.value })} />
-                      ) : <span style={{ fontSize: 12 }}>{g.meal_preference || '-'}</span>}</td>
-
+                      {/* Meal dropdown (auto-save) */}
                       <td>
-                        {g.plus_one ? (
-                          <button data-testid={`expand-plus-one-${g.guest_id}`}
-                            onClick={() => setExpandedGuest(isExpanded ? null : g.guest_id)}
-                            className="ec-badge ec-badge-blue" style={{ cursor: 'pointer', border: 'none', display: 'flex', alignItems: 'center', gap: 3 }}>
-                            <UserPlus size={10} /> +1 {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
-                          </button>
+                        {isEditing ? (
+                          <select data-testid={`meal-select-${g.guest_id}`} className="ec-inline-edit" defaultValue={g.meal_preference || ''}
+                            onChange={e => autoSave(g.guest_id, 'meal_preference', e.target.value)} style={{ fontSize: 12 }}>
+                            {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
+                          </select>
                         ) : (
-                          <button onClick={() => patchGuest(g.guest_id, { plus_one: true })}
-                            style={{ background: 'none', border: '1px dashed var(--border)', borderRadius: 6, padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer' }}>
-                            Add +1
-                          </button>
+                          <span style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>
+                            {g.meal_preference || '-'}
+                          </span>
                         )}
                       </td>
 
+                      {/* Notes / Allergies */}
                       <td>
-                        <div style={{ display: 'flex', gap: 4 }}>
+                        {isEditing ? (
+                          <input className="ec-inline-edit" defaultValue={g.notes || ''} placeholder="Allergies / notes" style={{ fontSize: 11 }}
+                            onBlur={e => autoSave(g.guest_id, 'notes', e.target.value)} />
+                        ) : (
+                          <span style={{ fontSize: 11, color: g.notes ? 'var(--warning)' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+                            onClick={() => setEditingGuest(g.guest_id)}>
+                            {g.notes ? <><AlertCircle size={10} /> {g.notes}</> : '-'}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      <td>
+                        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                          <button data-testid={`add-dep-${g.guest_id}`}
+                            onClick={() => addDependent(g.guest_id, deps)}
+                            title="Add guest to household"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', padding: 0 }}>
+                            <UserPlus size={13} />
+                          </button>
                           <button data-testid={`edit-guest-${g.guest_id}`}
                             onClick={() => setEditingGuest(isEditing ? null : g.guest_id)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', color: isEditing ? 'var(--accent)' : 'var(--text-muted)' }}>
-                            {isEditing ? <Save size={13} /> : <Edit3 size={13} />}
+                            <Edit3 size={13} />
                           </button>
                           <button data-testid={`delete-guest-${g.guest_id}`} onClick={() => onDelete(g.guest_id)}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </td>
                     </tr>
-                    {/* +1 Sub-row */}
-                    {g.plus_one && isExpanded && (
-                      <tr data-testid={`plus-one-row-${g.guest_id}`} style={{ background: 'var(--accent-soft)' }}>
-                        <td style={{ paddingLeft: 32, fontStyle: 'italic', fontSize: 12 }}>
+
+                    {/* Dependents sub-rows (only when expanded via chevron) */}
+                    {isExpanded && deps.map((dep, idx) => (
+                      <tr key={`dep-${g.guest_id}-${idx}`} data-testid={`dep-row-${g.guest_id}-${idx}`}
+                        style={{ background: 'transparent' }}>
+                        <td></td>
+                        <td style={{ paddingLeft: 20 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <UserPlus size={12} color="var(--accent)" />
-                            <input className="ec-inline-edit" defaultValue={g.plus_one_name || ''}
-                              placeholder="Guest +1 name"
-                              onBlur={e => patchGuest(g.guest_id, { plus_one_name: e.target.value })}
-                              style={{ fontStyle: 'normal' }} />
+                            <UserPlus size={11} color="var(--accent)" />
+                            <input className="ec-inline-edit" defaultValue={dep.name || ''} placeholder="Guest name"
+                              style={{ fontSize: 12, fontWeight: 500 }}
+                              onBlur={e => updateDependent(g.guest_id, deps, idx, 'name', e.target.value)} />
                           </div>
                         </td>
-                        <td colSpan={2} style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+1 of {g.name}</td>
+                        <td colSpan={2} style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{idx + 1} of {g.name}</td>
                         <td>
-                          <input className="ec-inline-edit" defaultValue={g.plus_one_meal || ''}
-                            placeholder="Meal pref."
-                            onBlur={e => patchGuest(g.guest_id, { plus_one_meal: e.target.value })} />
-                        </td>
-                        <td>
-                          <button onClick={() => patchGuest(g.guest_id, { plus_one: false, plus_one_name: '', plus_one_meal: '' })}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', fontSize: 11 }}>
-                            Remove +1
-                          </button>
+                          <select className="ec-inline-edit" defaultValue={dep.meal_preference || ''} style={{ fontSize: 11 }}
+                            onChange={e => updateDependent(g.guest_id, deps, idx, 'meal_preference', e.target.value)}>
+                            {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
+                          </select>
                         </td>
                         <td></td>
+                        <td>
+                          <button data-testid={`remove-dep-${g.guest_id}-${idx}`}
+                            onClick={() => removeDependent(g.guest_id, deps, idx)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', fontSize: 11 }}>
+                            <X size={12} />
+                          </button>
+                        </td>
                       </tr>
-                    )}
+                    ))}
                   </React.Fragment>
                 );
               })}
