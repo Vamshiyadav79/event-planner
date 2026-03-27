@@ -125,6 +125,17 @@ export default function Dashboard() {
         </div>
       </nav>
 
+      {/* Trial Banner */}
+      {user?.tier === 'professional_trial' && user?.trial_ends_at && (() => {
+        const daysLeft = Math.max(0, Math.ceil((new Date(user.trial_ends_at) - new Date()) / 86400000));
+        return daysLeft <= 7 ? (
+          <div data-testid="trial-banner" className="ec-trial-badge" style={{ display: 'flex', justifyContent: 'center', padding: '10px 24px', borderRadius: 0, width: '100%', gap: 10, fontSize: 13 }}
+            onClick={() => nav('/pricing')}>
+            <Crown size={14} /> Pro trial ends in {daysLeft} day{daysLeft !== 1 ? 's' : ''} — Upgrade now to keep all features
+          </div>
+        ) : null;
+      })()}
+
       <div style={{ display: 'grid', gridTemplateColumns: upcoming.length > 0 ? '1fr 280px' : '1fr', maxWidth: 1200, margin: '0 auto', padding: '24px', gap: 24 }}>
         {/* Main content */}
         <div>

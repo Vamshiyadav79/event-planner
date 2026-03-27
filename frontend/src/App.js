@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard';
 import EventDetail from './components/EventDetail';
 import Pricing from './components/Pricing';
 import ClientPortal from './components/ClientPortal';
+import UpgradeScreen from './components/UpgradeScreen';
 import './App.css';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -83,6 +84,9 @@ function App() {
   const login = (token, userData) => { localStorage.setItem('token', token); setUser(userData); };
   const logout = () => { localStorage.removeItem('token'); setUser(null); };
 
+  // Trial expired check: if user had a trial and it expired, their tier becomes 'starter'
+  const trialExpired = user && user.trial_ends_at && new Date(user.trial_ends_at) < new Date() && user.tier === 'starter';
+
   if (loading) return <div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="ec-loader" /></div>;
 
   return (
@@ -94,9 +98,10 @@ function App() {
             <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Landing />} />
             <Route path="/auth" element={user ? <Navigate to="/dashboard" /> : <Auth />} />
             <Route path="/pricing" element={<Pricing />} />
+            <Route path="/upgrade" element={user ? <UpgradeScreen /> : <Navigate to="/auth" />} />
             <Route path="/portal/:token" element={<ClientPortal />} />
-            <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/auth" />} />
-            <Route path="/event/:eventId/*" element={user ? <EventDetail /> : <Navigate to="/auth" />} />
+            <Route path="/dashboard" element={user ? (trialExpired ? <Navigate to="/upgrade" /> : <Dashboard />) : <Navigate to="/auth" />} />
+            <Route path="/event/:eventId/*" element={user ? (trialExpired ? <Navigate to="/upgrade" /> : <EventDetail />) : <Navigate to="/auth" />} />
           </Routes>
         </Router>
       </AuthContext.Provider>
