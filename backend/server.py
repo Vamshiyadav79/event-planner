@@ -1,39 +1,40 @@
-from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi import FastAPI, HTTPException, Depends, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from typing import Optional, List
-from datetime import datetime, timezone
-from bson import ObjectId
+from datetime import datetime, timezone, timedelta
 from pymongo import MongoClient
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from dotenv import load_dotenv
-import os
-import uuid
+import os, uuid, secrets, asyncio, resend
 
 load_dotenv()
 
 app = FastAPI(title="EventCraft API")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 MONGO_URL = os.environ.get("MONGO_URL")
 DB_NAME = os.environ.get("DB_NAME")
 JWT_SECRET = os.environ.get("JWT_SECRET")
 ALGORITHM = "HS256"
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
+
+resend.api_key = RESEND_API_KEY
 
 client = MongoClient(MONGO_URL)
 db = client[DB_NAME]
-
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# ─── Models ───────────────────────────────────────────────────
+TRIAL_DAYS = 14
+TIERS = {
+    "starter": {"price": 9, "events_limit": 5, "ai_assistant": False, "magic_links": False, "nudges": False},
+    "professional": {"price": 24, "events_limit": -1, "ai_assistant": True, "magic_links": True, "nudges": True},
+}
+
+# ── Models ────────────────────────────────────────────────
 
 class UserRegister(BaseModel):
     name: str
@@ -46,7 +47,7 @@ class UserLogin(BaseModel):
 
 class EventCreate(BaseModel):
     title: str
-    event_type: str  # wedding, corporate, birthday, conference, social, custom
+    event_type: str
     date: str
     end_date: Optional[str] = None
     location: str = ""
@@ -107,84 +108,106 @@ class SeatingCreate(BaseModel):
     guests: List[str] = []
     notes: str = ""
 
-# ─── Auth Helpers ─────────────────────────────────────────────
+class AIRequest(BaseModel):
+    message: str
+    event_id: Optional[str] = None
+
+class MagicLinkCreate(BaseModel):
+    event_id: str
+    client_email: str = ""
+    expires_hours: int = 72
+
+class NudgeCreate(BaseModel):
+    event_id: str
+    nudge_type: str  # rsvp_reminder, vendor_contract
+    target_ids: List[str] = []
+    message: str = ""
+
+# ── Auth Helpers ──────────────────────────────────────────
 
 def create_token(user_id: str, email: str):
     return jwt.encode({"user_id": user_id, "email": email}, JWT_SECRET, algorithm=ALGORITHM)
-
-def get_current_user(authorization: str = Query(None, alias="token")):
-    # Check header-style or query param
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    token = authorization.replace("Bearer ", "")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
-        return payload
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-from fastapi import Request
 
 def get_user_from_header(request: Request):
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    token = auth.split(" ")[1]
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
+        payload = jwt.decode(auth.split(" ")[1], JWT_SECRET, algorithms=[ALGORITHM])
         return payload
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-# ─── Auth Routes ──────────────────────────────────────────────
+def get_user_tier(user_id: str):
+    u = db.users.find_one({"user_id": user_id}, {"_id": 0})
+    if not u:
+        return "starter"
+    tier = u.get("tier", "professional_trial")
+    trial_ends = u.get("trial_ends_at")
+    if tier == "professional_trial" and trial_ends:
+        if datetime.now(timezone.utc).isoformat() > trial_ends:
+            db.users.update_one({"user_id": user_id}, {"$set": {"tier": "starter"}})
+            return "starter"
+        return "professional"
+    return tier
+
+def check_feature(user_id: str, feature: str):
+    tier = get_user_tier(user_id)
+    tier_config = TIERS.get(tier, TIERS["starter"])
+    if not tier_config.get(feature, False):
+        raise HTTPException(status_code=403, detail=f"Upgrade to Professional to use {feature.replace('_', ' ')}")
+
+# ── Auth Routes ───────────────────────────────────────────
 
 @app.post("/api/auth/register")
 def register(data: UserRegister):
     if db.users.find_one({"email": data.email}):
         raise HTTPException(status_code=400, detail="Email already registered")
     user_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    trial_ends = (now + timedelta(days=TRIAL_DAYS)).isoformat()
     db.users.insert_one({
-        "user_id": user_id,
-        "name": data.name,
-        "email": data.email,
+        "user_id": user_id, "name": data.name, "email": data.email,
         "password": pwd_context.hash(data.password),
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "tier": "professional_trial", "trial_ends_at": trial_ends,
+        "created_at": now.isoformat(),
     })
     token = create_token(user_id, data.email)
-    return {"token": token, "user": {"user_id": user_id, "name": data.name, "email": data.email}}
+    return {"token": token, "user": {"user_id": user_id, "name": data.name, "email": data.email, "tier": "professional_trial", "trial_ends_at": trial_ends}}
 
 @app.post("/api/auth/login")
 def login(data: UserLogin):
     user = db.users.find_one({"email": data.email})
     if not user or not pwd_context.verify(data.password, user["password"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    tier = get_user_tier(user["user_id"])
     token = create_token(user["user_id"], user["email"])
-    return {"token": token, "user": {"user_id": user["user_id"], "name": user["name"], "email": user["email"]}}
+    return {"token": token, "user": {"user_id": user["user_id"], "name": user["name"], "email": user["email"], "tier": tier, "trial_ends_at": user.get("trial_ends_at")}}
 
 @app.get("/api/auth/me")
 def get_me(user=Depends(get_user_from_header)):
     u = db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password": 0})
     if not u:
         raise HTTPException(status_code=404, detail="User not found")
+    u["tier"] = get_user_tier(user["user_id"])
     return u
 
-# ─── Events Routes ────────────────────────────────────────────
+# ── Events CRUD ───────────────────────────────────────────
 
 @app.get("/api/events")
 def get_events(user=Depends(get_user_from_header)):
-    events = list(db.events.find({"user_id": user["user_id"]}, {"_id": 0}))
-    return events
+    return list(db.events.find({"user_id": user["user_id"]}, {"_id": 0}))
 
 @app.post("/api/events")
 def create_event(data: EventCreate, user=Depends(get_user_from_header)):
+    tier = get_user_tier(user["user_id"])
+    limit = TIERS.get(tier, TIERS["starter"])["events_limit"]
+    if limit > 0:
+        count = db.events.count_documents({"user_id": user["user_id"]})
+        if count >= limit:
+            raise HTTPException(status_code=403, detail=f"Event limit reached ({limit}). Upgrade to Professional for unlimited events.")
     event_id = str(uuid.uuid4())
-    event = {
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    event = {"event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat(), "updated_at": datetime.now(timezone.utc).isoformat()}
     db.events.insert_one(event)
     event.pop("_id", None)
     return event
@@ -200,10 +223,7 @@ def get_event(event_id: str, user=Depends(get_user_from_header)):
 def update_event(event_id: str, data: EventUpdate, user=Depends(get_user_from_header)):
     updates = {k: v for k, v in data.dict().items() if v is not None}
     updates["updated_at"] = datetime.now(timezone.utc).isoformat()
-    result = db.events.update_one(
-        {"event_id": event_id, "user_id": user["user_id"]},
-        {"$set": updates}
-    )
+    result = db.events.update_one({"event_id": event_id, "user_id": user["user_id"]}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Event not found")
     return db.events.find_one({"event_id": event_id}, {"_id": 0})
@@ -213,14 +233,11 @@ def delete_event(event_id: str, user=Depends(get_user_from_header)):
     result = db.events.delete_one({"event_id": event_id, "user_id": user["user_id"]})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Event not found")
-    db.vendors.delete_many({"event_id": event_id})
-    db.budget_items.delete_many({"event_id": event_id})
-    db.guests.delete_many({"event_id": event_id})
-    db.tasks.delete_many({"event_id": event_id})
-    db.seating.delete_many({"event_id": event_id})
+    for col in ["vendors", "budget_items", "guests", "tasks", "seating", "magic_links", "nudges"]:
+        db[col].delete_many({"event_id": event_id})
     return {"message": "Event deleted"}
 
-# ─── Vendors Routes ───────────────────────────────────────────
+# ── Vendors CRUD ──────────────────────────────────────────
 
 @app.get("/api/events/{event_id}/vendors")
 def get_vendors(event_id: str, user=Depends(get_user_from_header)):
@@ -228,36 +245,27 @@ def get_vendors(event_id: str, user=Depends(get_user_from_header)):
 
 @app.post("/api/events/{event_id}/vendors")
 def create_vendor(event_id: str, data: VendorCreate, user=Depends(get_user_from_header)):
-    vendor_id = str(uuid.uuid4())
-    vendor = {
-        "vendor_id": vendor_id,
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    db.vendors.insert_one(vendor)
-    vendor.pop("_id", None)
-    return vendor
+    vid = str(uuid.uuid4())
+    v = {"vendor_id": vid, "event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat()}
+    db.vendors.insert_one(v)
+    v.pop("_id", None)
+    return v
 
 @app.put("/api/events/{event_id}/vendors/{vendor_id}")
 def update_vendor(event_id: str, vendor_id: str, data: VendorCreate, user=Depends(get_user_from_header)):
-    result = db.vendors.update_one(
-        {"vendor_id": vendor_id, "event_id": event_id, "user_id": user["user_id"]},
-        {"$set": data.dict()}
-    )
-    if result.matched_count == 0:
+    r = db.vendors.update_one({"vendor_id": vendor_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Vendor not found")
     return db.vendors.find_one({"vendor_id": vendor_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/vendors/{vendor_id}")
 def delete_vendor(event_id: str, vendor_id: str, user=Depends(get_user_from_header)):
-    result = db.vendors.delete_one({"vendor_id": vendor_id, "event_id": event_id, "user_id": user["user_id"]})
-    if result.deleted_count == 0:
+    r = db.vendors.delete_one({"vendor_id": vendor_id, "event_id": event_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Vendor not found")
     return {"message": "Vendor deleted"}
 
-# ─── Budget Routes ────────────────────────────────────────────
+# ── Budget CRUD ───────────────────────────────────────────
 
 @app.get("/api/events/{event_id}/budget")
 def get_budget(event_id: str, user=Depends(get_user_from_header)):
@@ -265,36 +273,27 @@ def get_budget(event_id: str, user=Depends(get_user_from_header)):
 
 @app.post("/api/events/{event_id}/budget")
 def create_budget_item(event_id: str, data: BudgetItemCreate, user=Depends(get_user_from_header)):
-    item_id = str(uuid.uuid4())
-    item = {
-        "item_id": item_id,
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
+    iid = str(uuid.uuid4())
+    item = {"item_id": iid, "event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat()}
     db.budget_items.insert_one(item)
     item.pop("_id", None)
     return item
 
 @app.put("/api/events/{event_id}/budget/{item_id}")
 def update_budget_item(event_id: str, item_id: str, data: BudgetItemCreate, user=Depends(get_user_from_header)):
-    result = db.budget_items.update_one(
-        {"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]},
-        {"$set": data.dict()}
-    )
-    if result.matched_count == 0:
+    r = db.budget_items.update_one({"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Budget item not found")
     return db.budget_items.find_one({"item_id": item_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/budget/{item_id}")
 def delete_budget_item(event_id: str, item_id: str, user=Depends(get_user_from_header)):
-    result = db.budget_items.delete_one({"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]})
-    if result.deleted_count == 0:
+    r = db.budget_items.delete_one({"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Budget item not found")
     return {"message": "Budget item deleted"}
 
-# ─── Guest Routes ─────────────────────────────────────────────
+# ── Guests CRUD ───────────────────────────────────────────
 
 @app.get("/api/events/{event_id}/guests")
 def get_guests(event_id: str, user=Depends(get_user_from_header)):
@@ -302,36 +301,27 @@ def get_guests(event_id: str, user=Depends(get_user_from_header)):
 
 @app.post("/api/events/{event_id}/guests")
 def create_guest(event_id: str, data: GuestCreate, user=Depends(get_user_from_header)):
-    guest_id = str(uuid.uuid4())
-    guest = {
-        "guest_id": guest_id,
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    db.guests.insert_one(guest)
-    guest.pop("_id", None)
-    return guest
+    gid = str(uuid.uuid4())
+    g = {"guest_id": gid, "event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat()}
+    db.guests.insert_one(g)
+    g.pop("_id", None)
+    return g
 
 @app.put("/api/events/{event_id}/guests/{guest_id}")
 def update_guest(event_id: str, guest_id: str, data: GuestCreate, user=Depends(get_user_from_header)):
-    result = db.guests.update_one(
-        {"guest_id": guest_id, "event_id": event_id, "user_id": user["user_id"]},
-        {"$set": data.dict()}
-    )
-    if result.matched_count == 0:
+    r = db.guests.update_one({"guest_id": guest_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Guest not found")
     return db.guests.find_one({"guest_id": guest_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/guests/{guest_id}")
 def delete_guest(event_id: str, guest_id: str, user=Depends(get_user_from_header)):
-    result = db.guests.delete_one({"guest_id": guest_id, "event_id": event_id, "user_id": user["user_id"]})
-    if result.deleted_count == 0:
+    r = db.guests.delete_one({"guest_id": guest_id, "event_id": event_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Guest not found")
     return {"message": "Guest deleted"}
 
-# ─── Tasks/Timeline Routes ───────────────────────────────────
+# ── Tasks CRUD ────────────────────────────────────────────
 
 @app.get("/api/events/{event_id}/tasks")
 def get_tasks(event_id: str, user=Depends(get_user_from_header)):
@@ -339,36 +329,27 @@ def get_tasks(event_id: str, user=Depends(get_user_from_header)):
 
 @app.post("/api/events/{event_id}/tasks")
 def create_task(event_id: str, data: TaskCreate, user=Depends(get_user_from_header)):
-    task_id = str(uuid.uuid4())
-    task = {
-        "task_id": task_id,
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    db.tasks.insert_one(task)
-    task.pop("_id", None)
-    return task
+    tid = str(uuid.uuid4())
+    t = {"task_id": tid, "event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat()}
+    db.tasks.insert_one(t)
+    t.pop("_id", None)
+    return t
 
 @app.put("/api/events/{event_id}/tasks/{task_id}")
 def update_task(event_id: str, task_id: str, data: TaskCreate, user=Depends(get_user_from_header)):
-    result = db.tasks.update_one(
-        {"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]},
-        {"$set": data.dict()}
-    )
-    if result.matched_count == 0:
+    r = db.tasks.update_one({"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
     return db.tasks.find_one({"task_id": task_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/tasks/{task_id}")
 def delete_task(event_id: str, task_id: str, user=Depends(get_user_from_header)):
-    result = db.tasks.delete_one({"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]})
-    if result.deleted_count == 0:
+    r = db.tasks.delete_one({"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
     return {"message": "Task deleted"}
 
-# ─── Seating Routes ───────────────────────────────────────────
+# ── Seating CRUD ──────────────────────────────────────────
 
 @app.get("/api/events/{event_id}/seating")
 def get_seating(event_id: str, user=Depends(get_user_from_header)):
@@ -376,36 +357,27 @@ def get_seating(event_id: str, user=Depends(get_user_from_header)):
 
 @app.post("/api/events/{event_id}/seating")
 def create_seating(event_id: str, data: SeatingCreate, user=Depends(get_user_from_header)):
-    table_id = str(uuid.uuid4())
-    table = {
-        "table_id": table_id,
-        "event_id": event_id,
-        "user_id": user["user_id"],
-        **data.dict(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    db.seating.insert_one(table)
-    table.pop("_id", None)
-    return table
+    tid = str(uuid.uuid4())
+    t = {"table_id": tid, "event_id": event_id, "user_id": user["user_id"], **data.dict(), "created_at": datetime.now(timezone.utc).isoformat()}
+    db.seating.insert_one(t)
+    t.pop("_id", None)
+    return t
 
 @app.put("/api/events/{event_id}/seating/{table_id}")
 def update_seating(event_id: str, table_id: str, data: SeatingCreate, user=Depends(get_user_from_header)):
-    result = db.seating.update_one(
-        {"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]},
-        {"$set": data.dict()}
-    )
-    if result.matched_count == 0:
+    r = db.seating.update_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
     return db.seating.find_one({"table_id": table_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/seating/{table_id}")
 def delete_seating(event_id: str, table_id: str, user=Depends(get_user_from_header)):
-    result = db.seating.delete_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]})
-    if result.deleted_count == 0:
+    r = db.seating.delete_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
     return {"message": "Table deleted"}
 
-# ─── Dashboard Stats ──────────────────────────────────────────
+# ── Dashboard Stats ───────────────────────────────────────
 
 @app.get("/api/dashboard/stats")
 def get_dashboard_stats(user=Depends(get_user_from_header)):
@@ -415,33 +387,180 @@ def get_dashboard_stats(user=Depends(get_user_from_header)):
     total_guests = db.guests.count_documents({"user_id": uid})
     confirmed_guests = db.guests.count_documents({"user_id": uid, "rsvp_status": "confirmed"})
     total_vendors = db.vendors.count_documents({"user_id": uid})
-    
-    # Budget stats
     budget_items = list(db.budget_items.find({"user_id": uid}, {"_id": 0}))
     total_estimated = sum(b.get("estimated_cost", 0) for b in budget_items)
     total_actual = sum(b.get("actual_cost", 0) for b in budget_items)
-    
-    # Tasks stats
     total_tasks = db.tasks.count_documents({"user_id": uid})
     completed_tasks = db.tasks.count_documents({"user_id": uid, "status": "completed"})
-    
-    # Upcoming events
-    upcoming = list(db.events.find(
-        {"user_id": uid, "status": {"$in": ["planning", "in_progress"]}},
-        {"_id": 0}
-    ).sort("date", 1).limit(5))
-    
+    upcoming = list(db.events.find({"user_id": uid, "status": {"$in": ["planning", "in_progress"]}}, {"_id": 0}).sort("date", 1).limit(5))
+    notifications = list(db.notifications.find({"user_id": uid, "read": False}, {"_id": 0}).sort("created_at", -1).limit(10))
     return {
-        "total_events": total_events,
-        "active_events": active_events,
-        "total_guests": total_guests,
-        "confirmed_guests": confirmed_guests,
+        "total_events": total_events, "active_events": active_events,
+        "total_guests": total_guests, "confirmed_guests": confirmed_guests,
         "total_vendors": total_vendors,
-        "total_estimated_budget": total_estimated,
-        "total_actual_budget": total_actual,
-        "total_tasks": total_tasks,
-        "completed_tasks": completed_tasks,
-        "upcoming_events": upcoming,
+        "total_estimated_budget": total_estimated, "total_actual_budget": total_actual,
+        "total_tasks": total_tasks, "completed_tasks": completed_tasks,
+        "upcoming_events": upcoming, "notifications": notifications,
+    }
+
+# ── Magic Links (Client Portal) ──────────────────────────
+
+@app.post("/api/events/{event_id}/magic-link")
+def create_magic_link(event_id: str, data: MagicLinkCreate, user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "magic_links")
+    event = db.events.find_one({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(hours=data.expires_hours)).isoformat()
+    link = {
+        "link_id": str(uuid.uuid4()), "event_id": event_id, "user_id": user["user_id"],
+        "token": token, "client_email": data.client_email,
+        "created_at": now.isoformat(), "expires_at": expires, "used_count": 0,
+    }
+    db.magic_links.insert_one(link)
+    link.pop("_id", None)
+    return link
+
+@app.get("/api/events/{event_id}/magic-links")
+def get_magic_links(event_id: str, user=Depends(get_user_from_header)):
+    return list(db.magic_links.find({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0}))
+
+@app.delete("/api/magic-link/{link_id}")
+def revoke_magic_link(link_id: str, user=Depends(get_user_from_header)):
+    r = db.magic_links.delete_one({"link_id": link_id, "user_id": user["user_id"]})
+    if r.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Link not found")
+    return {"message": "Link revoked"}
+
+@app.get("/api/portal/{token}")
+def get_portal_data(token: str):
+    link = db.magic_links.find_one({"token": token}, {"_id": 0})
+    if not link:
+        raise HTTPException(status_code=404, detail="Invalid or expired link")
+    if datetime.now(timezone.utc).isoformat() > link["expires_at"]:
+        raise HTTPException(status_code=410, detail="This link has expired")
+    db.magic_links.update_one({"token": token}, {"$inc": {"used_count": 1}})
+    eid = link["event_id"]
+    event = db.events.find_one({"event_id": eid}, {"_id": 0})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    vendors = list(db.vendors.find({"event_id": eid}, {"_id": 0}))
+    budget = list(db.budget_items.find({"event_id": eid}, {"_id": 0}))
+    guests = list(db.guests.find({"event_id": eid}, {"_id": 0, "email": 0, "phone": 0}))
+    tasks = list(db.tasks.find({"event_id": eid}, {"_id": 0}))
+    return {"event": event, "vendors": vendors, "budget": budget, "guests": guests, "tasks": tasks, "planner_name": db.users.find_one({"user_id": link["user_id"]}, {"_id": 0, "name": 1}).get("name", "")}
+
+# ── AI Assistant ──────────────────────────────────────────
+
+@app.post("/api/ai/chat")
+async def ai_chat(data: AIRequest, user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "ai_assistant")
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    context = ""
+    if data.event_id:
+        event = db.events.find_one({"event_id": data.event_id, "user_id": user["user_id"]}, {"_id": 0})
+        if event:
+            vendors = list(db.vendors.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+            budget = list(db.budget_items.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+            guests_count = db.guests.count_documents({"event_id": data.event_id})
+            confirmed = db.guests.count_documents({"event_id": data.event_id, "rsvp_status": "confirmed"})
+            tasks = list(db.tasks.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+            context = f"\nEvent: {event.get('title')} ({event.get('event_type')})\nDate: {event.get('date')}\nLocation: {event.get('location')}\nBudget: ${event.get('budget_total', 0)}\nGuests: {guests_count} total, {confirmed} confirmed\nVendors: {len(vendors)}\nTasks: {len(tasks)} ({sum(1 for t in tasks if t.get('status')=='completed')} done)\n"
+    session_id = f"event_assistant_{user['user_id']}_{data.event_id or 'general'}"
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=session_id,
+        system_message=f"You are EventCraft AI, an expert event planning assistant. You help with venue selection, vendor coordination, budget optimization, timeline management, guest logistics, and creative event ideas. Be concise, actionable, and professional. Use bullet points for lists.{context}"
+    ).with_model("gemini", "gemini-3-flash-preview")
+    msg = UserMessage(text=data.message)
+    response = await chat.send_message(msg)
+    db.ai_history.insert_one({
+        "user_id": user["user_id"], "event_id": data.event_id,
+        "message": data.message, "response": response,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    return {"response": response}
+
+@app.get("/api/ai/history")
+def get_ai_history(event_id: Optional[str] = None, user=Depends(get_user_from_header)):
+    q = {"user_id": user["user_id"]}
+    if event_id:
+        q["event_id"] = event_id
+    return list(db.ai_history.find(q, {"_id": 0}).sort("created_at", -1).limit(50))
+
+# ── Smart-Nudge System ────────────────────────────────────
+
+@app.post("/api/events/{event_id}/nudge")
+async def send_nudge(event_id: str, data: NudgeCreate, background_tasks: BackgroundTasks, user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "nudges")
+    event = db.events.find_one({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    planner = db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "name": 1, "email": 1})
+    nudge_id = str(uuid.uuid4())
+    results = []
+    if data.nudge_type == "rsvp_reminder":
+        guests = list(db.guests.find({"event_id": event_id, "rsvp_status": "pending", "email": {"$ne": ""}}, {"_id": 0}))
+        if data.target_ids:
+            guests = [g for g in guests if g["guest_id"] in data.target_ids]
+        for g in guests:
+            msg = data.message or f"Hi {g['name']}, you're invited to {event['title']}! Please RSVP at your earliest convenience."
+            background_tasks.add_task(send_nudge_email, g["email"], f"RSVP Reminder: {event['title']}", msg, planner.get("name", ""))
+            results.append({"guest_id": g["guest_id"], "name": g["name"], "email": g["email"]})
+    elif data.nudge_type == "vendor_contract":
+        vendors = list(db.vendors.find({"event_id": event_id, "status": "pending", "contact_email": {"$ne": ""}}, {"_id": 0}))
+        if data.target_ids:
+            vendors = [v for v in vendors if v["vendor_id"] in data.target_ids]
+        for v in vendors:
+            msg = data.message or f"Hi {v['name']}, this is a reminder regarding your contract for {event['title']}. Please confirm your availability."
+            background_tasks.add_task(send_nudge_email, v["contact_email"], f"Contract Reminder: {event['title']}", msg, planner.get("name", ""))
+            results.append({"vendor_id": v["vendor_id"], "name": v["name"], "email": v["contact_email"]})
+    # In-app notification
+    for target in results:
+        db.notifications.insert_one({
+            "notification_id": str(uuid.uuid4()), "user_id": user["user_id"], "event_id": event_id,
+            "type": data.nudge_type, "message": f"Nudge sent to {target['name']}", "read": False,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
+    db.nudges.insert_one({
+        "nudge_id": nudge_id, "event_id": event_id, "user_id": user["user_id"],
+        "nudge_type": data.nudge_type, "targets": results,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    return {"nudge_id": nudge_id, "sent_to": len(results), "targets": results}
+
+def send_nudge_email(to_email: str, subject: str, message: str, planner_name: str):
+    try:
+        html = f"""<div style="font-family:system-ui;max-width:560px;margin:0 auto;padding:32px">
+        <h2 style="color:#09090b;margin-bottom:8px">{subject}</h2>
+        <p style="color:#3f3f46;line-height:1.7">{message}</p>
+        <hr style="border:none;border-top:1px solid #e4e4e7;margin:24px 0"/>
+        <p style="color:#71717a;font-size:13px">Sent via EventCraft by {planner_name}</p></div>"""
+        resend.Emails.send({"from": SENDER_EMAIL, "to": [to_email], "subject": subject, "html": html})
+    except Exception as e:
+        print(f"Email failed to {to_email}: {e}")
+
+@app.get("/api/notifications")
+def get_notifications(user=Depends(get_user_from_header)):
+    return list(db.notifications.find({"user_id": user["user_id"]}, {"_id": 0}).sort("created_at", -1).limit(20))
+
+@app.put("/api/notifications/read")
+def mark_notifications_read(user=Depends(get_user_from_header)):
+    db.notifications.update_many({"user_id": user["user_id"], "read": False}, {"$set": {"read": True}})
+    return {"message": "All notifications marked as read"}
+
+# ── Pricing ───────────────────────────────────────────────
+
+@app.get("/api/pricing")
+def get_pricing():
+    return {
+        "tiers": [
+            {"id": "starter", "name": "Starter", "price": 9, "features": ["Up to 5 events", "Vendor management", "Budget tracker", "Guest list & RSVP", "Timeline & checklist", "Seating arrangements"]},
+            {"id": "professional", "name": "Professional", "price": 24, "features": ["Unlimited events", "Everything in Starter", "AI Event Assistant", "Client Portal (Magic Links)", "Smart-Nudge reminders", "Priority support"]},
+        ],
+        "trial": {"days": 14, "tier": "professional", "requires_card": False}
     }
 
 @app.get("/api/health")

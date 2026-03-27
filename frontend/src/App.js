@@ -5,20 +5,21 @@ import Landing from './components/Landing';
 import Auth from './components/Auth';
 import Dashboard from './components/Dashboard';
 import EventDetail from './components/EventDetail';
+import Pricing from './components/Pricing';
+import ClientPortal from './components/ClientPortal';
 import './App.css';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
 export const AuthContext = createContext(null);
-
+export const ThemeContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
+export const useTheme = () => useContext(ThemeContext);
 
 export const api = {
   get: async (path) => {
     const token = localStorage.getItem('token');
-    const res = await fetch(`${API}${path}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await fetch(`${API}${path}`, { headers: { 'Authorization': `Bearer ${token}` } });
     if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
     return res.json();
   },
@@ -44,10 +45,7 @@ export const api = {
   },
   del: async (path) => {
     const token = localStorage.getItem('token');
-    const res = await fetch(`${API}${path}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+    const res = await fetch(`${API}${path}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } });
     if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
     return res.json();
   }
@@ -56,51 +54,43 @@ export const api = {
 function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(t => t === 'light' ? 'dark' : 'light');
 
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (token) {
-      api.get('/api/auth/me')
-        .then(u => setUser(u))
-        .catch(() => localStorage.removeItem('token'))
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+      api.get('/api/auth/me').then(u => setUser(u)).catch(() => localStorage.removeItem('token')).finally(() => setLoading(false));
+    } else { setLoading(false); }
   }, []);
 
-  const login = (token, userData) => {
-    localStorage.setItem('token', token);
-    setUser(userData);
-  };
+  const login = (token, userData) => { localStorage.setItem('token', token); setUser(userData); };
+  const logout = () => { localStorage.removeItem('token'); setUser(null); };
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    setUser(null);
-  };
-
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#F9F8F6' }}>
-        <div className="loader" />
-      </div>
-    );
-  }
+  if (loading) return <div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="ec-loader" /></div>;
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
-      <Router>
-        <Toaster position="top-right" toastOptions={{
-          style: { fontFamily: 'DM Sans', borderRadius: '12px', background: '#1B3C35', color: '#fff' }
-        }} />
-        <Routes>
-          <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Landing />} />
-          <Route path="/auth" element={user ? <Navigate to="/dashboard" /> : <Auth />} />
-          <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/auth" />} />
-          <Route path="/event/:eventId/*" element={user ? <EventDetail /> : <Navigate to="/auth" />} />
-        </Routes>
-      </Router>
-    </AuthContext.Provider>
+    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+      <AuthContext.Provider value={{ user, login, logout, setUser }}>
+        <Router>
+          <Toaster position="top-right" toastOptions={{ style: { fontFamily: 'var(--font)', borderRadius: '10px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '14px' } }} />
+          <Routes>
+            <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Landing />} />
+            <Route path="/auth" element={user ? <Navigate to="/dashboard" /> : <Auth />} />
+            <Route path="/pricing" element={<Pricing />} />
+            <Route path="/portal/:token" element={<ClientPortal />} />
+            <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/auth" />} />
+            <Route path="/event/:eventId/*" element={user ? <EventDetail /> : <Navigate to="/auth" />} />
+          </Routes>
+        </Router>
+      </AuthContext.Provider>
+    </ThemeContext.Provider>
   );
 }
 

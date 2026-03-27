@@ -1,55 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, api } from '../App';
-import { motion } from 'framer-motion';
-import { 
-  Sparkles, LayoutDashboard, Calendar, Users, DollarSign, 
-  LogOut, Plus, Search, ChevronRight, Clock, MapPin, Trash2,
-  TrendingUp, CheckSquare, Armchair, ArrowUpRight
+import { useAuth, useTheme, api } from '../App';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Sparkles, LayoutDashboard, Calendar, Users, DollarSign,
+  LogOut, Plus, Search, Clock, MapPin, Trash2, Sun, Moon,
+  CheckSquare, Bell, X, Send, Bot, Crown, ArrowUpRight, ChevronRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-const F = 'Playfair Display, serif';
-const B = 'DM Sans, sans-serif';
 const EVENT_TYPES = ['wedding', 'corporate', 'birthday', 'conference', 'social', 'custom'];
-const EVENT_TYPE_ICONS = {
-  wedding: '💒', corporate: '🏢', birthday: '🎂',
-  conference: '🎤', social: '🎉', custom: '✨'
-};
-const EVENT_TYPE_COLORS = {
-  wedding: '#C05A44', corporate: '#1B3C35', birthday: '#E2A03F',
-  conference: '#3A6351', social: '#7C5CBF', custom: '#6B6A68'
-};
-const STATUS_LABELS = { planning: 'Planning', in_progress: 'In Progress', completed: 'Completed', cancelled: 'Cancelled' };
-
-const WELCOME_IMAGES = [
-  "https://images.pexels.com/photos/35985211/pexels-photo-35985211.jpeg?auto=compress&cs=tinysrgb&w=400",
-  "https://images.unsplash.com/photo-1766944695286-8e7c18f0fda9?w=400&fit=crop",
-  "https://images.pexels.com/photos/36151430/pexels-photo-36151430.jpeg?auto=compress&cs=tinysrgb&w=400",
-];
+const EVENT_ICONS = { wedding: '💒', corporate: '🏢', birthday: '🎂', conference: '🎤', social: '🎉', custom: '✨' };
+const STATUS_MAP = { planning: { label: 'Planning', cls: 'ec-badge-blue' }, in_progress: { label: 'In Progress', cls: 'ec-badge-yellow' }, completed: { label: 'Completed', cls: 'ec-badge-green' }, cancelled: { label: 'Cancelled', cls: 'ec-badge-red' } };
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
+  const nav = useNavigate();
   const [events, setEvents] = useState([]);
   const [stats, setStats] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [showAI, setShowAI] = useState(false);
+  const [showNotifs, setShowNotifs] = useState(false);
+  const [notifs, setNotifs] = useState([]);
+  const [aiMessages, setAiMessages] = useState([]);
+  const [aiInput, setAiInput] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const aiEndRef = useRef(null);
 
-  const [form, setForm] = useState({
-    title: '', event_type: 'wedding', date: '', end_date: '',
-    location: '', description: '', budget_total: 0, guest_count_estimate: 0
-  });
+  const [form, setForm] = useState({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: 0, guest_count_estimate: 0 });
+
+  const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
+  const isPro = tier === 'professional';
 
   useEffect(() => { loadData(); }, []);
+  useEffect(() => { aiEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [aiMessages]);
 
   const loadData = async () => {
     try {
       const [evts, st] = await Promise.all([api.get('/api/events'), api.get('/api/dashboard/stats')]);
-      setEvents(evts);
-      setStats(st);
+      setEvents(evts); setStats(st); setNotifs(st.notifications || []);
     } catch (err) { toast.error('Failed to load data'); }
     finally { setLoading(false); }
   };
@@ -67,9 +60,27 @@ export default function Dashboard() {
 
   const deleteEvent = async (eventId, e) => {
     e.stopPropagation();
-    if (!window.confirm('Delete this event and all its data?')) return;
+    if (!window.confirm('Delete this event?')) return;
     try { await api.del(`/api/events/${eventId}`); toast.success('Event deleted'); loadData(); }
     catch (err) { toast.error(err.message); }
+  };
+
+  const sendAI = async () => {
+    if (!aiInput.trim() || aiLoading) return;
+    const msg = aiInput.trim();
+    setAiInput('');
+    setAiMessages(prev => [...prev, { role: 'user', text: msg }]);
+    setAiLoading(true);
+    try {
+      const res = await api.post('/api/ai/chat', { message: msg });
+      setAiMessages(prev => [...prev, { role: 'ai', text: res.response }]);
+    } catch (err) {
+      setAiMessages(prev => [...prev, { role: 'ai', text: `Error: ${err.message}` }]);
+    } finally { setAiLoading(false); }
+  };
+
+  const markNotifsRead = async () => {
+    try { await api.put('/api/notifications/read', {}); setNotifs([]); } catch {}
   };
 
   const filtered = events.filter(ev => {
@@ -78,183 +89,119 @@ export default function Dashboard() {
     return true;
   });
 
-  const taskProgress = stats ? (stats.completed_tasks / (stats.total_tasks || 1)) * 100 : 0;
-  const budgetUsage = stats ? (stats.total_actual_budget / (stats.total_estimated_budget || 1)) * 100 : 0;
-
-  if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#F9F8F6' }}><div className="loader" /></div>;
+  if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}><div className="ec-loader" /></div>;
 
   return (
-    <div style={{ minHeight: '100vh', background: '#F9F8F6' }}>
-      {/* Top Nav */}
-      <nav style={{ background: 'white', borderBottom: '1px solid #E5E1D8', padding: '10px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 30 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 32, height: 32, borderRadius: 9, background: '#1B3C35', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Sparkles size={16} color="#C05A44" />
-          </div>
-          <span data-testid="dashboard-brand" style={{ fontFamily: F, fontSize: 18, fontWeight: 700, color: '#1B3C35' }}>EventCraft</span>
+    <div style={{ minHeight: '100vh' }}>
+      {/* Nav */}
+      <nav style={{ borderBottom: '1px solid var(--border)', padding: '8px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 30, background: 'var(--bg)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Sparkles size={16} color="var(--accent)" />
+          <span data-testid="dashboard-brand" style={{ fontSize: 15, fontWeight: 700 }}>EventCraft</span>
+          {isPro && <span className="ec-badge ec-badge-blue" style={{ fontSize: 10 }}><Crown size={10} /> Pro</span>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <button data-testid="create-event-btn" onClick={() => setShowModal(true)} style={{ background: '#1B3C35', color: 'white', border: 'none', borderRadius: 10, padding: '8px 18px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: B, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={16} /> New Event
-          </button>
-          <div style={{ width: 1, height: 24, background: '#E5E1D8' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 10, background: 'linear-gradient(135deg, #1B3C35, #2C5545)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 13, fontWeight: 700 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {isPro && (
+            <button data-testid="ai-toggle-btn" onClick={() => setShowAI(!showAI)} className="ec-btn ec-btn-ghost" title="AI Assistant">
+              <Bot size={16} />
+            </button>
+          )}
+          <div style={{ position: 'relative' }}>
+            <button data-testid="notif-btn" onClick={() => { setShowNotifs(!showNotifs); if (!showNotifs && notifs.length) markNotifsRead(); }} className="ec-btn ec-btn-ghost">
+              <Bell size={16} />
+              {notifs.length > 0 && <span style={{ position: 'absolute', top: 4, right: 4, width: 8, height: 8, borderRadius: '50%', background: 'var(--error)' }} />}
+            </button>
+            {showNotifs && (
+              <div className="ec-card" style={{ position: 'absolute', top: '100%', right: 0, width: 300, padding: 12, zIndex: 20, maxHeight: 300, overflowY: 'auto' }}>
+                <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Notifications</p>
+                {notifs.length === 0 ? <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>No new notifications</p> : notifs.map((n, i) => (
+                  <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-secondary)' }}>{n.message}</div>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={toggleTheme} className="ec-btn ec-btn-ghost">{theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}</button>
+          <div style={{ width: 1, height: 20, background: 'var(--border)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ width: 28, height: 28, borderRadius: 7, background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 12, fontWeight: 700 }}>
               {user?.name?.charAt(0)?.toUpperCase()}
             </div>
-            <div>
-              <p data-testid="user-name" style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2 }}>{user?.name}</p>
-              <p style={{ fontSize: 11, color: '#6B6A68' }}>{user?.email}</p>
-            </div>
+            <span data-testid="user-name" style={{ fontSize: 13, fontWeight: 500 }}>{user?.name}</span>
           </div>
-          <button data-testid="logout-btn" onClick={() => { logout(); navigate('/'); }} style={{ background: 'none', border: '1px solid #E5E1D8', borderRadius: 9, padding: '6px 12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 500, color: '#6B6A68', fontFamily: B }}>
-            <LogOut size={14} />
-          </button>
+          <button data-testid="logout-btn" onClick={() => { logout(); nav('/'); }} className="ec-btn ec-btn-ghost"><LogOut size={14} /></button>
         </div>
       </nav>
 
-      <div style={{ maxWidth: 1280, margin: '0 auto', padding: '28px 28px' }}>
-        {/* Welcome Banner */}
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} style={{ background: '#1B3C35', borderRadius: 24, padding: '32px 36px', marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', overflow: 'hidden', position: 'relative' }}>
-          <div style={{ position: 'absolute', top: -30, right: 100, width: 120, height: 120, borderRadius: '50%', background: '#C05A4420' }} />
-          <div style={{ position: 'absolute', bottom: -20, right: 40, width: 80, height: 80, borderRadius: '50%', background: '#C05A4410' }} />
-          <div style={{ position: 'relative', zIndex: 1 }}>
-            <p style={{ fontSize: 13, color: '#C05A44', fontWeight: 600, marginBottom: 6 }}>
-              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-            </p>
-            <h1 data-testid="dashboard-heading" style={{ fontFamily: F, fontSize: 30, fontWeight: 700, color: 'white', marginBottom: 6 }}>
-              Welcome back, {user?.name?.split(' ')[0]}
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14 }}>
-              {events.length > 0 ? `You have ${stats?.active_events || 0} active event${stats?.active_events !== 1 ? 's' : ''} to manage.` : 'Ready to plan your next amazing event?'}
-            </p>
+      <div style={{ maxWidth: 1120, margin: '0 auto', padding: '24px' }}>
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+          <div>
+            <h1 data-testid="dashboard-heading" style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>Dashboard</h1>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
           </div>
-          <div style={{ display: 'flex', gap: 8, position: 'relative', zIndex: 1 }}>
-            {WELCOME_IMAGES.map((img, i) => (
-              <div key={i} style={{ width: 72, height: 72, borderRadius: 14, overflow: 'hidden', border: '2px solid rgba(255,255,255,0.2)', opacity: 0.8 + i * 0.1 }}>
-                <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </div>
-            ))}
-          </div>
-        </motion.div>
+          <button data-testid="create-event-btn" onClick={() => setShowModal(true)} className="ec-btn ec-btn-primary" style={{ padding: '10px 20px' }}>
+            <Plus size={16} /> New Event
+          </button>
+        </div>
 
-        {/* Stats Grid */}
+        {/* Stats */}
         {stats && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 28 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 24 }}>
             {[
-              { icon: <LayoutDashboard size={18} />, label: 'Total Events', value: stats.total_events, color: '#1B3C35', bg: '#1B3C3510' },
-              { icon: <Calendar size={18} />, label: 'Active', value: stats.active_events, color: '#C05A44', bg: '#C05A4410' },
-              { icon: <Users size={18} />, label: 'Guests', value: `${stats.confirmed_guests}/${stats.total_guests}`, color: '#3A6351', bg: '#3A635110' },
-              { icon: <DollarSign size={18} />, label: 'Spent', value: `$${(stats.total_actual_budget || 0).toLocaleString()}`, color: '#E2A03F', bg: '#E2A03F10' },
-              { icon: <CheckSquare size={18} />, label: 'Tasks', value: `${stats.completed_tasks}/${stats.total_tasks}`, color: '#7C5CBF', bg: '#7C5CBF10' },
+              { icon: <LayoutDashboard size={16} />, label: 'Events', value: stats.total_events },
+              { icon: <Calendar size={16} />, label: 'Active', value: stats.active_events },
+              { icon: <Users size={16} />, label: 'Guests', value: `${stats.confirmed_guests}/${stats.total_guests}` },
+              { icon: <DollarSign size={16} />, label: 'Spent', value: `$${(stats.total_actual_budget || 0).toLocaleString()}` },
+              { icon: <CheckSquare size={16} />, label: 'Tasks', value: `${stats.completed_tasks}/${stats.total_tasks}` },
             ].map((s, i) => (
-              <motion.div key={i} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
-                data-testid={`stat-card-${i}`}
-                style={{ background: 'white', borderRadius: 18, padding: '18px 20px', border: '1px solid #E5E1D8' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: s.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: s.color }}>{s.icon}</div>
-                  <ArrowUpRight size={14} color="#E5E1D8" />
-                </div>
-                <p style={{ fontSize: 26, fontWeight: 700, fontFamily: F, color: '#1A1A1A', marginBottom: 2 }}>{s.value}</p>
-                <p style={{ fontSize: 12, color: '#6B6A68', fontWeight: 500 }}>{s.label}</p>
-              </motion.div>
+              <div key={i} data-testid={`stat-card-${i}`} className="ec-card" style={{ padding: 16 }}>
+                <div style={{ color: 'var(--accent)', marginBottom: 8 }}>{s.icon}</div>
+                <p style={{ fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.value}</p>
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>{s.label}</p>
+              </div>
             ))}
           </div>
         )}
 
-        {/* Progress Cards Row */}
-        {stats && (stats.total_tasks > 0 || stats.total_estimated_budget > 0) && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 28 }}>
-            {stats.total_tasks > 0 && (
-              <div style={{ background: 'white', borderRadius: 18, padding: '22px 24px', border: '1px solid #E5E1D8' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                  <h3 style={{ fontFamily: F, fontSize: 17, fontWeight: 600 }}>Task Progress</h3>
-                  <span style={{ fontSize: 22, fontWeight: 700, fontFamily: F, color: '#3A6351' }}>{Math.round(taskProgress)}%</span>
-                </div>
-                <div className="progress-bar" style={{ height: 10, marginBottom: 8 }}>
-                  <div className="progress-fill" style={{ width: `${taskProgress}%`, background: 'linear-gradient(90deg, #3A6351, #4A7A65)' }} />
-                </div>
-                <p style={{ fontSize: 12, color: '#6B6A68' }}>{stats.completed_tasks} of {stats.total_tasks} tasks completed across all events</p>
-              </div>
-            )}
-            {stats.total_estimated_budget > 0 && (
-              <div style={{ background: 'white', borderRadius: 18, padding: '22px 24px', border: '1px solid #E5E1D8' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                  <h3 style={{ fontFamily: F, fontSize: 17, fontWeight: 600 }}>Budget Usage</h3>
-                  <span style={{ fontSize: 22, fontWeight: 700, fontFamily: F, color: budgetUsage > 100 ? '#B84B4B' : '#E2A03F' }}>{Math.round(budgetUsage)}%</span>
-                </div>
-                <div className="progress-bar" style={{ height: 10, marginBottom: 8 }}>
-                  <div className="progress-fill" style={{ width: `${Math.min(100, budgetUsage)}%`, background: budgetUsage > 100 ? 'linear-gradient(90deg, #B84B4B, #D35555)' : 'linear-gradient(90deg, #E2A03F, #F0B44F)' }} />
-                </div>
-                <p style={{ fontSize: 12, color: '#6B6A68' }}>${stats.total_actual_budget.toLocaleString()} spent of ${stats.total_estimated_budget.toLocaleString()} estimated</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Filter & Search Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <h2 style={{ fontFamily: F, fontSize: 22, fontWeight: 700, marginRight: 12 }}>My Events</h2>
-            <button className={`tab-btn ${filter === 'all' ? 'active' : ''}`} data-testid="filter-all" onClick={() => setFilter('all')}>All</button>
-            {EVENT_TYPES.map(t => (
-              <button key={t} className={`tab-btn ${filter === t ? 'active' : ''}`} data-testid={`filter-${t}`} onClick={() => setFilter(t)}>
-                {EVENT_TYPE_ICONS[t]} {t.charAt(0).toUpperCase() + t.slice(1)}
-              </button>
-            ))}
+        {/* Filters */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <button className={`ec-tab ${filter === 'all' ? 'active' : ''}`} data-testid="filter-all" onClick={() => setFilter('all')}>All</button>
+            {EVENT_TYPES.map(t => <button key={t} className={`ec-tab ${filter === t ? 'active' : ''}`} data-testid={`filter-${t}`} onClick={() => setFilter(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</button>)}
           </div>
           <div style={{ position: 'relative' }}>
-            <Search size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#6B6A68' }} />
-            <input data-testid="search-events" className="form-input" placeholder="Search events..." value={search} onChange={(e) => setSearch(e.target.value)} style={{ paddingLeft: 36, width: 240, borderRadius: 10 }} />
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input data-testid="search-events" className="ec-input" placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 32, width: 200 }} />
           </div>
         </div>
 
-        {/* Events Grid */}
+        {/* Events */}
         {filtered.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 24px', color: '#6B6A68', background: 'white', borderRadius: 24, border: '1px solid #E5E1D8' }}>
-            <div style={{ width: 80, height: 80, borderRadius: 20, background: '#F3F0EA', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-              <Calendar size={32} color="#E5E1D8" />
-            </div>
-            <p style={{ fontFamily: F, fontSize: 20, fontWeight: 600, marginBottom: 8, color: '#1A1A1A' }}>No events yet</p>
-            <p style={{ fontSize: 14, marginBottom: 24 }}>Create your first event to get started planning.</p>
-            <button data-testid="empty-create-event-btn" onClick={() => setShowModal(true)} style={{ background: '#1B3C35', color: 'white', border: 'none', borderRadius: 12, padding: '12px 32px', fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: B, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <Plus size={18} /> Create Your First Event
-            </button>
+          <div className="ec-card" style={{ textAlign: 'center', padding: '56px 24px' }}>
+            <Calendar size={32} color="var(--text-muted)" style={{ margin: '0 auto 12px' }} />
+            <p style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>No events yet</p>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Create your first event to get started.</p>
+            <button data-testid="empty-create-event-btn" onClick={() => setShowModal(true)} className="ec-btn ec-btn-primary"><Plus size={14} /> Create Event</button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
             {filtered.map((ev, i) => (
-              <motion.div key={ev.event_id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
-                data-testid={`event-card-${ev.event_id}`} onClick={() => navigate(`/event/${ev.event_id}`)}
-                style={{ background: 'white', borderRadius: 20, border: '1px solid #E5E1D8', cursor: 'pointer', transition: 'all 0.3s', overflow: 'hidden' }}
-                className="card-hover"
-              >
-                {/* Color bar */}
-                <div style={{ height: 4, background: EVENT_TYPE_COLORS[ev.event_type] || '#1B3C35' }} />
-                <div style={{ padding: '20px 22px 22px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ width: 44, height: 44, borderRadius: 12, background: `${EVENT_TYPE_COLORS[ev.event_type]}10`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>
-                        {EVENT_TYPE_ICONS[ev.event_type] || '✨'}
-                      </div>
-                      <div>
-                        <span className={`badge badge-${ev.status}`} style={{ fontSize: 11 }}>{STATUS_LABELS[ev.status] || ev.status}</span>
-                        <p style={{ fontSize: 11, color: '#6B6A68', marginTop: 2 }}>{ev.event_type?.charAt(0).toUpperCase() + ev.event_type?.slice(1)}</p>
-                      </div>
-                    </div>
-                    <button data-testid={`delete-event-${ev.event_id}`} onClick={(e) => deleteEvent(ev.event_id, e)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#B84B4B', opacity: 0.4, padding: 4 }}>
-                      <Trash2 size={15} />
-                    </button>
+              <motion.div key={ev.event_id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
+                data-testid={`event-card-${ev.event_id}`} onClick={() => nav(`/event/${ev.event_id}`)}
+                className="ec-card ec-card-hover" style={{ padding: 18, cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 20 }}>{EVENT_ICONS[ev.event_type] || '✨'}</span>
+                    <span className={`ec-badge ${STATUS_MAP[ev.status]?.cls || 'ec-badge-gray'}`}>{STATUS_MAP[ev.status]?.label || ev.status}</span>
                   </div>
-                  <h3 style={{ fontFamily: F, fontSize: 20, fontWeight: 600, marginBottom: 6, color: '#1A1A1A' }}>{ev.title}</h3>
-                  {ev.description && <p style={{ fontSize: 13, color: '#6B6A68', marginBottom: 12, lineHeight: 1.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.description}</p>}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12, color: '#6B6A68', paddingTop: 12, borderTop: '1px solid #F3F0EA' }}>
-                    {ev.date && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={13} /> {new Date(ev.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
-                    {ev.location && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><MapPin size={13} /> {ev.location}</span>}
-                    {ev.guest_count_estimate > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Users size={13} /> {ev.guest_count_estimate}</span>}
-                    {ev.budget_total > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><DollarSign size={13} /> {ev.budget_total.toLocaleString()}</span>}
-                  </div>
+                  <button data-testid={`delete-event-${ev.event_id}`} onClick={e => deleteEvent(ev.event_id, e)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2 }}><Trash2 size={14} /></button>
+                </div>
+                <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{ev.title}</h3>
+                {ev.description && <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.description}</p>}
+                <div style={{ display: 'flex', gap: 12, fontSize: 11, color: 'var(--text-muted)', paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+                  {ev.date && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Clock size={11} />{new Date(ev.date).toLocaleDateString()}</span>}
+                  {ev.location && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={11} />{ev.location}</span>}
+                  <ChevronRight size={13} style={{ marginLeft: 'auto' }} />
                 </div>
               </motion.div>
             ))}
@@ -264,51 +211,71 @@ export default function Dashboard() {
 
       {/* Create Event Modal */}
       {showModal && (
-        <div className="modal-backdrop" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 580 }}>
-            <h2 data-testid="create-event-heading" style={{ fontFamily: F, fontSize: 26, fontWeight: 700, marginBottom: 6 }}>Create New Event</h2>
-            <p style={{ fontSize: 14, color: '#6B6A68', marginBottom: 24 }}>Fill in the details to start planning your event.</p>
+        <div className="ec-modal-overlay" onClick={() => setShowModal(false)}>
+          <div className="ec-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <h2 data-testid="create-event-heading" style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Create New Event</h2>
             <form onSubmit={createEvent}>
-              <div style={{ marginBottom: 16 }}>
-                <label className="form-label">Event Title *</label>
-                <input data-testid="event-title-input" className="form-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} placeholder="Annual Company Gala" required />
+              <div style={{ marginBottom: 14 }}><label className="ec-label">Title</label><input data-testid="event-title-input" className="ec-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} required /></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div><label className="ec-label">Type</label><select data-testid="event-type-select" className="ec-input" value={form.event_type} onChange={e => setForm({...form, event_type: e.target.value})}>{EVENT_TYPES.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}</select></div>
+                <div><label className="ec-label">Start Date</label><input data-testid="event-date-input" className="ec-input" type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})} required /></div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
-                <div>
-                  <label className="form-label">Event Type</label>
-                  <select data-testid="event-type-select" className="form-input" value={form.event_type} onChange={e => setForm({...form, event_type: e.target.value})}>
-                    {EVENT_TYPES.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">Status</label>
-                  <select className="form-input" value="planning" disabled><option value="planning">Planning</option></select>
-                </div>
+              <div style={{ marginBottom: 14 }}><label className="ec-label">Location</label><input data-testid="event-location-input" className="ec-input" value={form.location} onChange={e => setForm({...form, location: e.target.value})} /></div>
+              <div style={{ marginBottom: 14 }}><label className="ec-label">Description</label><textarea data-testid="event-description-input" className="ec-input" rows={2} value={form.description} onChange={e => setForm({...form, description: e.target.value})} style={{ resize: 'vertical' }} /></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
+                <div><label className="ec-label">Budget ($)</label><input data-testid="event-budget-input" className="ec-input" type="number" value={form.budget_total} onChange={e => setForm({...form, budget_total: parseFloat(e.target.value) || 0})} /></div>
+                <div><label className="ec-label">Est. Guests</label><input data-testid="event-guests-input" className="ec-input" type="number" value={form.guest_count_estimate} onChange={e => setForm({...form, guest_count_estimate: parseInt(e.target.value) || 0})} /></div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
-                <div><label className="form-label">Start Date *</label><input data-testid="event-date-input" className="form-input" type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})} required /></div>
-                <div><label className="form-label">End Date</label><input data-testid="event-end-date-input" className="form-input" type="date" value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} /></div>
-              </div>
-              <div style={{ marginBottom: 16 }}>
-                <label className="form-label">Location</label>
-                <input data-testid="event-location-input" className="form-input" value={form.location} onChange={e => setForm({...form, location: e.target.value})} placeholder="Grand Ballroom, Downtown" />
-              </div>
-              <div style={{ marginBottom: 16 }}>
-                <label className="form-label">Description</label>
-                <textarea data-testid="event-description-input" className="form-input" rows={3} value={form.description} onChange={e => setForm({...form, description: e.target.value})} placeholder="Brief description of your event..." style={{ resize: 'vertical' }} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 24 }}>
-                <div><label className="form-label">Budget ($)</label><input data-testid="event-budget-input" className="form-input" type="number" value={form.budget_total} onChange={e => setForm({...form, budget_total: parseFloat(e.target.value) || 0})} /></div>
-                <div><label className="form-label">Est. Guests</label><input data-testid="event-guests-input" className="form-input" type="number" value={form.guest_count_estimate} onChange={e => setForm({...form, guest_count_estimate: parseInt(e.target.value) || 0})} /></div>
-              </div>
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                <button type="button" data-testid="cancel-create-btn" onClick={() => setShowModal(false)} style={{ background: '#F3F0EA', color: '#1A1A1A', border: 'none', borderRadius: 12, padding: '10px 24px', fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: B }}>Cancel</button>
-                <button type="submit" data-testid="submit-create-event-btn" style={{ background: '#1B3C35', color: 'white', border: 'none', borderRadius: 12, padding: '10px 24px', fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: B }}>Create Event</button>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" data-testid="cancel-create-btn" onClick={() => setShowModal(false)} className="ec-btn ec-btn-secondary">Cancel</button>
+                <button type="submit" data-testid="submit-create-event-btn" className="ec-btn ec-btn-primary">Create Event</button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* AI Assistant Panel */}
+      <AnimatePresence>
+        {showAI && (
+          <motion.div initial={{ x: 400 }} animate={{ x: 0 }} exit={{ x: 400 }} transition={{ type: 'spring', damping: 25 }} className="ec-ai-panel" data-testid="ai-panel">
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Bot size={16} color="var(--accent)" />
+                <span style={{ fontSize: 14, fontWeight: 600 }}>Event Assistant</span>
+                <span className="ec-badge ec-badge-blue" style={{ fontSize: 9 }}>AI</span>
+              </div>
+              <button data-testid="close-ai-btn" onClick={() => setShowAI(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={16} /></button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 18 }}>
+              {aiMessages.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
+                  <Bot size={32} style={{ margin: '0 auto 12px', opacity: 0.3 }} />
+                  <p style={{ fontSize: 13, marginBottom: 16 }}>Ask me about event planning, vendor suggestions, budget tips, or anything else.</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {['Help me plan a corporate retreat', 'Suggest a budget breakdown for 100 guests', 'What vendors do I need for a wedding?'].map(q => (
+                      <button key={q} onClick={() => { setAiInput(q); }} className="ec-btn ec-btn-secondary" style={{ fontSize: 12, justifyContent: 'flex-start' }}>{q}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {aiMessages.map((m, i) => (
+                <div key={i} style={{ marginBottom: 14, display: 'flex', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                  <div style={{ maxWidth: '85%', padding: '10px 14px', borderRadius: m.role === 'user' ? '12px 12px 2px 12px' : '12px 12px 12px 2px', background: m.role === 'user' ? 'var(--accent)' : 'var(--surface-hover)', color: m.role === 'user' ? 'white' : 'var(--text)', fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                    {m.text}
+                  </div>
+                </div>
+              ))}
+              {aiLoading && <div style={{ display: 'flex', gap: 4, padding: '8px 14px' }}><div className="ec-loader" style={{ width: 16, height: 16 }} /></div>}
+              <div ref={aiEndRef} />
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', gap: 8 }}>
+              <input data-testid="ai-input" className="ec-input" placeholder="Ask about event planning..." value={aiInput} onChange={e => setAiInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendAI()} />
+              <button data-testid="ai-send-btn" onClick={sendAI} className="ec-btn ec-btn-primary" disabled={aiLoading}><Send size={14} /></button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

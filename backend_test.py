@@ -3,17 +3,18 @@
 import requests
 import sys
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
+import time
 
-class EventPlannerAPITester:
-    def __init__(self, base_url="https://30443c19-af01-4d6d-ae74-74cefabe5725.preview.emergentagent.com"):
+class EventCraftAPITester:
+    def __init__(self, base_url="https://event-coordinator-8.preview.emergentagent.com"):
         self.base_url = base_url
         self.token = None
         self.user_id = None
-        self.test_event_id = None
+        self.event_id = None
         self.tests_run = 0
         self.tests_passed = 0
-        self.failed_tests = []
+        self.test_results = []
 
     def log_test(self, name, success, details=""):
         """Log test result"""
@@ -23,404 +24,431 @@ class EventPlannerAPITester:
             print(f"✅ {name}")
         else:
             print(f"❌ {name} - {details}")
-            self.failed_tests.append({"test": name, "error": details})
+        
+        self.test_results.append({
+            "test": name,
+            "success": success,
+            "details": details,
+            "timestamp": datetime.now().isoformat()
+        })
 
-    def make_request(self, method, endpoint, data=None, expected_status=200):
-        """Make HTTP request with proper headers"""
-        url = f"{self.base_url}{endpoint}"
-        headers = {'Content-Type': 'application/json'}
+    def run_test(self, name, method, endpoint, expected_status, data=None, headers=None):
+        """Run a single API test"""
+        url = f"{self.base_url}/api/{endpoint}"
+        test_headers = {'Content-Type': 'application/json'}
+        
         if self.token:
-            headers['Authorization'] = f'Bearer {self.token}'
+            test_headers['Authorization'] = f'Bearer {self.token}'
+        
+        if headers:
+            test_headers.update(headers)
 
         try:
             if method == 'GET':
-                response = requests.get(url, headers=headers, timeout=10)
+                response = requests.get(url, headers=test_headers, timeout=10)
             elif method == 'POST':
-                response = requests.post(url, json=data, headers=headers, timeout=10)
+                response = requests.post(url, json=data, headers=test_headers, timeout=10)
             elif method == 'PUT':
-                response = requests.put(url, json=data, headers=headers, timeout=10)
+                response = requests.put(url, json=data, headers=test_headers, timeout=10)
             elif method == 'DELETE':
-                response = requests.delete(url, headers=headers, timeout=10)
-            else:
-                return False, f"Unsupported method: {method}"
+                response = requests.delete(url, headers=test_headers, timeout=10)
 
             success = response.status_code == expected_status
+            
             if success:
+                self.log_test(name, True)
                 try:
                     return True, response.json()
                 except:
                     return True, {}
             else:
+                error_msg = f"Expected {expected_status}, got {response.status_code}"
                 try:
-                    error_detail = response.json().get('detail', f'Status {response.status_code}')
+                    error_detail = response.json().get('detail', '')
+                    if error_detail:
+                        error_msg += f" - {error_detail}"
                 except:
-                    error_detail = f'Status {response.status_code}'
-                return False, error_detail
+                    pass
+                self.log_test(name, False, error_msg)
+                return False, {}
 
-        except requests.exceptions.RequestException as e:
-            return False, f"Request failed: {str(e)}"
+        except Exception as e:
+            self.log_test(name, False, f"Request failed: {str(e)}")
+            return False, {}
 
     def test_health_check(self):
         """Test health endpoint"""
-        success, response = self.make_request('GET', '/api/health')
-        self.log_test("Health Check", success and response.get('status') == 'ok', 
-                     "Health endpoint not responding correctly" if not success else "")
+        return self.run_test("Health Check", "GET", "health", 200)
+
+    def test_pricing_endpoint(self):
+        """Test pricing endpoint"""
+        success, data = self.run_test("Get Pricing", "GET", "pricing", 200)
+        if success:
+            # Verify pricing structure
+            if 'tiers' in data and len(data['tiers']) == 2:
+                starter = next((t for t in data['tiers'] if t['id'] == 'starter'), None)
+                professional = next((t for t in data['tiers'] if t['id'] == 'professional'), None)
+                
+                if starter and starter['price'] == 9:
+                    self.log_test("Starter Tier Price ($9)", True)
+                else:
+                    self.log_test("Starter Tier Price ($9)", False, f"Expected $9, got ${starter['price'] if starter else 'N/A'}")
+                
+                if professional and professional['price'] == 24:
+                    self.log_test("Professional Tier Price ($24)", True)
+                else:
+                    self.log_test("Professional Tier Price ($24)", False, f"Expected $24, got ${professional['price'] if professional else 'N/A'}")
+                
+                if 'trial' in data and data['trial']['days'] == 14:
+                    self.log_test("14-Day Trial Configuration", True)
+                else:
+                    self.log_test("14-Day Trial Configuration", False, "Trial not configured correctly")
+        
+        return success, data
 
     def test_user_registration(self):
-        """Test user registration"""
-        timestamp = datetime.now().strftime('%H%M%S')
+        """Test user registration with professional_trial tier"""
+        timestamp = int(time.time())
         test_user = {
             "name": f"Test User {timestamp}",
             "email": f"test{timestamp}@example.com",
-            "password": "testpass123"
+            "password": "TestPass123!"
         }
         
-        success, response = self.make_request('POST', '/api/auth/register', test_user)
-        if success and 'token' in response and 'user' in response:
-            self.token = response['token']
-            self.user_id = response['user']['user_id']
-            self.log_test("User Registration", True)
-            return True
-        else:
-            self.log_test("User Registration", False, str(response))
-            return False
+        success, data = self.run_test("User Registration", "POST", "auth/register", 200, test_user)
+        
+        if success:
+            self.token = data.get('token')
+            self.user_id = data.get('user', {}).get('user_id')
+            
+            # Verify professional_trial tier
+            user_tier = data.get('user', {}).get('tier')
+            if user_tier == 'professional_trial':
+                self.log_test("Professional Trial Tier Assignment", True)
+            else:
+                self.log_test("Professional Trial Tier Assignment", False, f"Expected professional_trial, got {user_tier}")
+            
+            # Verify trial_ends_at is set
+            trial_ends = data.get('user', {}).get('trial_ends_at')
+            if trial_ends:
+                self.log_test("Trial End Date Set", True)
+            else:
+                self.log_test("Trial End Date Set", False, "trial_ends_at not found")
+        
+        return success, data
 
     def test_user_login(self):
-        """Test user login with existing credentials"""
-        if not self.token:
-            self.log_test("User Login", False, "No token from registration")
-            return False
+        """Test user login"""
+        if not hasattr(self, 'test_email'):
+            return False, {}
+        
+        login_data = {
+            "email": self.test_email,
+            "password": "TestPass123!"
+        }
+        
+        success, data = self.run_test("User Login", "POST", "auth/login", 200, login_data)
+        
+        if success:
+            self.token = data.get('token')
+            # Verify tier info is returned
+            user_tier = data.get('user', {}).get('tier')
+            if user_tier:
+                self.log_test("Login Returns Tier Info", True)
+            else:
+                self.log_test("Login Returns Tier Info", False, "Tier info missing")
+        
+        return success, data
+
+    def test_dashboard_stats(self):
+        """Test dashboard stats endpoint"""
+        success, data = self.run_test("Dashboard Stats", "GET", "dashboard/stats", 200)
+        
+        if success:
+            # Check for required fields
+            required_fields = ['total_events', 'active_events', 'total_guests', 'confirmed_guests', 
+                             'total_vendors', 'total_tasks', 'completed_tasks', 'notifications']
             
-        # Test /api/auth/me to verify token works
-        success, response = self.make_request('GET', '/api/auth/me')
-        self.log_test("Get Current User", success and 'user_id' in response, 
-                     str(response) if not success else "")
-        return success
+            missing_fields = [field for field in required_fields if field not in data]
+            if not missing_fields:
+                self.log_test("Dashboard Stats Structure", True)
+            else:
+                self.log_test("Dashboard Stats Structure", False, f"Missing fields: {missing_fields}")
+        
+        return success, data
 
     def test_create_event(self):
         """Test event creation"""
-        if not self.token:
-            self.log_test("Create Event", False, "No authentication token")
-            return False
-
         event_data = {
-            "title": "Test Corporate Event",
-            "event_type": "corporate",
-            "date": (datetime.now() + timedelta(days=30)).strftime('%Y-%m-%d'),
-            "end_date": (datetime.now() + timedelta(days=31)).strftime('%Y-%m-%d'),
-            "location": "Grand Ballroom",
-            "description": "Annual company meeting",
-            "budget_total": 50000,
-            "guest_count_estimate": 100,
-            "status": "planning"
+            "title": "Test Wedding Event",
+            "event_type": "wedding",
+            "date": "2026-06-15",
+            "location": "Test Venue",
+            "description": "Test wedding description",
+            "budget_total": 15000,
+            "guest_count_estimate": 100
         }
-
-        success, response = self.make_request('POST', '/api/events', event_data, 200)
-        if success and 'event_id' in response:
-            self.test_event_id = response['event_id']
-            self.log_test("Create Event", True)
-            return True
-        else:
-            self.log_test("Create Event", False, str(response))
-            return False
+        
+        success, data = self.run_test("Create Event", "POST", "events", 200, event_data)
+        
+        if success:
+            self.event_id = data.get('event_id')
+            if self.event_id:
+                self.log_test("Event ID Generated", True)
+            else:
+                self.log_test("Event ID Generated", False, "event_id not found in response")
+        
+        return success, data
 
     def test_get_events(self):
-        """Test getting all events"""
-        success, response = self.make_request('GET', '/api/events')
-        self.log_test("Get Events", success and isinstance(response, list), 
-                     str(response) if not success else "")
-        return success
+        """Test getting user events"""
+        return self.run_test("Get Events", "GET", "events", 200)
 
-    def test_get_single_event(self):
-        """Test getting single event"""
-        if not self.test_event_id:
-            self.log_test("Get Single Event", False, "No test event ID")
-            return False
+    def test_event_detail(self):
+        """Test getting event details"""
+        if not self.event_id:
+            self.log_test("Get Event Detail", False, "No event_id available")
+            return False, {}
+        
+        return self.run_test("Get Event Detail", "GET", f"events/{self.event_id}", 200)
 
-        success, response = self.make_request('GET', f'/api/events/{self.test_event_id}')
-        self.log_test("Get Single Event", success and response.get('event_id') == self.test_event_id,
-                     str(response) if not success else "")
-        return success
-
-    def test_update_event(self):
-        """Test updating event"""
-        if not self.test_event_id:
-            self.log_test("Update Event", False, "No test event ID")
-            return False
-
-        update_data = {
-            "title": "Updated Test Event",
-            "status": "in_progress"
-        }
-
-        success, response = self.make_request('PUT', f'/api/events/{self.test_event_id}', update_data)
-        self.log_test("Update Event", success and response.get('title') == "Updated Test Event",
-                     str(response) if not success else "")
-        return success
-
-    def test_vendors_crud(self):
-        """Test vendor CRUD operations"""
-        if not self.test_event_id:
-            self.log_test("Vendors CRUD", False, "No test event ID")
-            return False
-
-        # Create vendor
+    def test_add_vendor(self):
+        """Test adding vendor to event"""
+        if not self.event_id:
+            self.log_test("Add Vendor", False, "No event_id available")
+            return False, {}
+        
         vendor_data = {
             "name": "Test Catering Co",
             "category": "Catering",
-            "contact_email": "contact@testcatering.com",
-            "contact_phone": "555-0123",
-            "cost": 15000,
-            "status": "pending",
-            "notes": "Specializes in corporate events"
+            "contact_email": "catering@test.com",
+            "cost": 5000,
+            "status": "pending"
         }
+        
+        return self.run_test("Add Vendor", "POST", f"events/{self.event_id}/vendors", 200, vendor_data)
 
-        success, vendor = self.make_request('POST', f'/api/events/{self.test_event_id}/vendors', vendor_data)
-        if not success:
-            self.log_test("Create Vendor", False, str(vendor))
-            return False
-
-        vendor_id = vendor.get('vendor_id')
-        self.log_test("Create Vendor", True)
-
-        # Get vendors
-        success, vendors = self.make_request('GET', f'/api/events/{self.test_event_id}/vendors')
-        self.log_test("Get Vendors", success and isinstance(vendors, list) and len(vendors) > 0,
-                     str(vendors) if not success else "")
-
-        # Delete vendor
-        if vendor_id:
-            success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}/vendors/{vendor_id}')
-            self.log_test("Delete Vendor", success, str(response) if not success else "")
-
-        return True
-
-    def test_budget_crud(self):
-        """Test budget CRUD operations"""
-        if not self.test_event_id:
-            self.log_test("Budget CRUD", False, "No test event ID")
-            return False
-
-        # Create budget item
+    def test_add_budget_item(self):
+        """Test adding budget item"""
+        if not self.event_id:
+            self.log_test("Add Budget Item", False, "No event_id available")
+            return False, {}
+        
         budget_data = {
             "category": "Venue",
-            "description": "Main event hall rental",
-            "estimated_cost": 20000,
-            "actual_cost": 18500,
-            "paid": True,
-            "notes": "Includes setup and cleanup"
+            "description": "Wedding venue rental",
+            "estimated_cost": 8000,
+            "actual_cost": 7500,
+            "paid": True
         }
+        
+        return self.run_test("Add Budget Item", "POST", f"events/{self.event_id}/budget", 200, budget_data)
 
-        success, budget_item = self.make_request('POST', f'/api/events/{self.test_event_id}/budget', budget_data)
-        if not success:
-            self.log_test("Create Budget Item", False, str(budget_item))
-            return False
-
-        item_id = budget_item.get('item_id')
-        self.log_test("Create Budget Item", True)
-
-        # Get budget items
-        success, budget = self.make_request('GET', f'/api/events/{self.test_event_id}/budget')
-        self.log_test("Get Budget Items", success and isinstance(budget, list) and len(budget) > 0,
-                     str(budget) if not success else "")
-
-        # Delete budget item
-        if item_id:
-            success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}/budget/{item_id}')
-            self.log_test("Delete Budget Item", success, str(response) if not success else "")
-
-        return True
-
-    def test_guests_crud(self):
-        """Test guest CRUD operations"""
-        if not self.test_event_id:
-            self.log_test("Guests CRUD", False, "No test event ID")
-            return False
-
-        # Create guest
+    def test_add_guest(self):
+        """Test adding guest"""
+        if not self.event_id:
+            self.log_test("Add Guest", False, "No event_id available")
+            return False, {}
+        
         guest_data = {
             "name": "John Doe",
-            "email": "john.doe@example.com",
-            "phone": "555-0199",
-            "rsvp_status": "confirmed",
+            "email": "john@example.com",
+            "rsvp_status": "pending",
             "meal_preference": "Vegetarian",
-            "plus_one": True,
-            "table_number": 5,
-            "notes": "VIP guest"
+            "plus_one": True
         }
+        
+        return self.run_test("Add Guest", "POST", f"events/{self.event_id}/guests", 200, guest_data)
 
-        success, guest = self.make_request('POST', f'/api/events/{self.test_event_id}/guests', guest_data)
-        if not success:
-            self.log_test("Create Guest", False, str(guest))
-            return False
-
-        guest_id = guest.get('guest_id')
-        self.log_test("Create Guest", True)
-
-        # Get guests
-        success, guests = self.make_request('GET', f'/api/events/{self.test_event_id}/guests')
-        self.log_test("Get Guests", success and isinstance(guests, list) and len(guests) > 0,
-                     str(guests) if not success else "")
-
-        # Update guest RSVP
-        if guest_id:
-            update_data = {**guest_data, "rsvp_status": "declined"}
-            success, response = self.make_request('PUT', f'/api/events/{self.test_event_id}/guests/{guest_id}', update_data)
-            self.log_test("Update Guest", success, str(response) if not success else "")
-
-            # Delete guest
-            success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}/guests/{guest_id}')
-            self.log_test("Delete Guest", success, str(response) if not success else "")
-
-        return True
-
-    def test_tasks_crud(self):
-        """Test task CRUD operations"""
-        if not self.test_event_id:
-            self.log_test("Tasks CRUD", False, "No test event ID")
-            return False
-
-        # Create task
+    def test_add_task(self):
+        """Test adding task"""
+        if not self.event_id:
+            self.log_test("Add Task", False, "No event_id available")
+            return False, {}
+        
         task_data = {
             "title": "Book photographer",
-            "description": "Find and book event photographer",
-            "due_date": (datetime.now() + timedelta(days=14)).strftime('%Y-%m-%d'),
+            "description": "Find and book wedding photographer",
+            "due_date": "2026-05-01",
             "priority": "high",
-            "status": "pending",
-            "assigned_to": "Event Coordinator"
+            "status": "pending"
         }
+        
+        return self.run_test("Add Task", "POST", f"events/{self.event_id}/tasks", 200, task_data)
 
-        success, task = self.make_request('POST', f'/api/events/{self.test_event_id}/tasks', task_data)
-        if not success:
-            self.log_test("Create Task", False, str(task))
-            return False
-
-        task_id = task.get('task_id')
-        self.log_test("Create Task", True)
-
-        # Get tasks
-        success, tasks = self.make_request('GET', f'/api/events/{self.test_event_id}/tasks')
-        self.log_test("Get Tasks", success and isinstance(tasks, list) and len(tasks) > 0,
-                     str(tasks) if not success else "")
-
-        # Update task status
-        if task_id:
-            update_data = {**task_data, "status": "completed"}
-            success, response = self.make_request('PUT', f'/api/events/{self.test_event_id}/tasks/{task_id}', update_data)
-            self.log_test("Update Task", success, str(response) if not success else "")
-
-            # Delete task
-            success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}/tasks/{task_id}')
-            self.log_test("Delete Task", success, str(response) if not success else "")
-
-        return True
-
-    def test_seating_crud(self):
-        """Test seating CRUD operations"""
-        if not self.test_event_id:
-            self.log_test("Seating CRUD", False, "No test event ID")
-            return False
-
-        # Create seating table
+    def test_add_seating(self):
+        """Test adding seating table"""
+        if not self.event_id:
+            self.log_test("Add Seating", False, "No event_id available")
+            return False, {}
+        
         seating_data = {
-            "table_name": "VIP Table 1",
+            "table_name": "Table 1",
             "capacity": 8,
             "guests": ["John Doe", "Jane Smith"],
-            "notes": "Near the stage"
+            "notes": "VIP table"
         }
-
-        success, table = self.make_request('POST', f'/api/events/{self.test_event_id}/seating', seating_data)
-        if not success:
-            self.log_test("Create Seating Table", False, str(table))
-            return False
-
-        table_id = table.get('table_id')
-        self.log_test("Create Seating Table", True)
-
-        # Get seating
-        success, seating = self.make_request('GET', f'/api/events/{self.test_event_id}/seating')
-        self.log_test("Get Seating", success and isinstance(seating, list) and len(seating) > 0,
-                     str(seating) if not success else "")
-
-        # Delete seating table
-        if table_id:
-            success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}/seating/{table_id}')
-            self.log_test("Delete Seating Table", success, str(response) if not success else "")
-
-        return True
-
-    def test_dashboard_stats(self):
-        """Test dashboard statistics"""
-        success, response = self.make_request('GET', '/api/dashboard/stats')
-        expected_fields = ['total_events', 'active_events', 'total_guests', 'confirmed_guests', 
-                          'total_vendors', 'total_estimated_budget', 'total_actual_budget', 
-                          'total_tasks', 'completed_tasks', 'upcoming_events']
         
-        if success and all(field in response for field in expected_fields):
-            self.log_test("Dashboard Stats", True)
-        else:
-            self.log_test("Dashboard Stats", False, f"Missing fields or failed: {response}")
+        return self.run_test("Add Seating", "POST", f"events/{self.event_id}/seating", 200, seating_data)
 
-    def test_delete_event(self):
-        """Test event deletion (cleanup)"""
-        if not self.test_event_id:
-            self.log_test("Delete Event", False, "No test event ID")
-            return False
+    def test_ai_chat(self):
+        """Test AI chat functionality"""
+        if not self.event_id:
+            self.log_test("AI Chat", False, "No event_id available")
+            return False, {}
+        
+        ai_data = {
+            "message": "Help me plan a wedding timeline",
+            "event_id": self.event_id
+        }
+        
+        success, data = self.run_test("AI Chat", "POST", "ai/chat", 200, ai_data)
+        
+        if success:
+            # Check if response contains AI response
+            if 'response' in data and data['response']:
+                self.log_test("AI Response Generated", True)
+            else:
+                self.log_test("AI Response Generated", False, "No response in AI chat")
+        
+        return success, data
 
-        success, response = self.make_request('DELETE', f'/api/events/{self.test_event_id}')
-        self.log_test("Delete Event", success, str(response) if not success else "")
-        return success
+    def test_magic_link_creation(self):
+        """Test magic link creation (Pro feature)"""
+        if not self.event_id:
+            self.log_test("Magic Link Creation", False, "No event_id available")
+            return False, {}
+        
+        link_data = {
+            "event_id": self.event_id,
+            "client_email": "client@example.com",
+            "expires_hours": 72
+        }
+        
+        success, data = self.run_test("Magic Link Creation", "POST", f"events/{self.event_id}/magic-link", 200, link_data)
+        
+        if success:
+            # Verify token is generated
+            if 'token' in data and data['token']:
+                self.log_test("Magic Link Token Generated", True)
+                # Test portal access
+                self.test_portal_access(data['token'])
+            else:
+                self.log_test("Magic Link Token Generated", False, "No token in response")
+        
+        return success, data
+
+    def test_portal_access(self, token):
+        """Test client portal access"""
+        success, data = self.run_test("Client Portal Access", "GET", f"portal/{token}", 200)
+        
+        if success:
+            # Verify portal data structure
+            required_fields = ['event', 'vendors', 'budget', 'guests', 'tasks']
+            missing_fields = [field for field in required_fields if field not in data]
+            
+            if not missing_fields:
+                self.log_test("Portal Data Structure", True)
+            else:
+                self.log_test("Portal Data Structure", False, f"Missing fields: {missing_fields}")
+        
+        return success, data
+
+    def test_smart_nudge(self):
+        """Test smart nudge functionality"""
+        if not self.event_id:
+            self.log_test("Smart Nudge", False, "No event_id available")
+            return False, {}
+        
+        nudge_data = {
+            "event_id": self.event_id,
+            "nudge_type": "rsvp_reminder",
+            "message": "Please RSVP for our wedding!"
+        }
+        
+        success, data = self.run_test("Smart Nudge", "POST", f"events/{self.event_id}/nudge", 200, nudge_data)
+        
+        if success:
+            # Check nudge response
+            if 'sent_to' in data:
+                self.log_test("Nudge Sent Count", True)
+            else:
+                self.log_test("Nudge Sent Count", False, "sent_to field missing")
+        
+        return success, data
+
+    def test_delete_event_cascade(self):
+        """Test event deletion with cascade"""
+        if not self.event_id:
+            self.log_test("Delete Event Cascade", False, "No event_id available")
+            return False, {}
+        
+        success, data = self.run_test("Delete Event", "DELETE", f"events/{self.event_id}", 200)
+        
+        if success:
+            # Verify event is deleted
+            deleted_success, _ = self.run_test("Verify Event Deleted", "GET", f"events/{self.event_id}", 404)
+            if not deleted_success:  # 404 is expected, so success means test passed
+                self.log_test("Event Cascade Deletion", True)
+            else:
+                self.log_test("Event Cascade Deletion", False, "Event still exists after deletion")
+        
+        return success, data
 
     def run_all_tests(self):
-        """Run all API tests"""
+        """Run all tests in sequence"""
         print("🚀 Starting EventCraft API Tests...")
         print(f"📍 Testing against: {self.base_url}")
-        print("-" * 60)
-
-        # Health check
+        print("=" * 60)
+        
+        # Basic tests
         self.test_health_check()
-
-        # Authentication tests
-        if self.test_user_registration():
-            self.test_user_login()
-
+        self.test_pricing_endpoint()
+        
+        # Auth tests
+        reg_success, reg_data = self.test_user_registration()
+        if reg_success:
+            self.test_email = reg_data.get('user', {}).get('email')
+        
+        # Dashboard tests
+        self.test_dashboard_stats()
+        
         # Event management tests
-        if self.test_create_event():
-            self.test_get_events()
-            self.test_get_single_event()
-            self.test_update_event()
-
-            # Feature tests (require event)
-            self.test_vendors_crud()
-            self.test_budget_crud()
-            self.test_guests_crud()
-            self.test_tasks_crud()
-            self.test_seating_crud()
-
-            # Dashboard
-            self.test_dashboard_stats()
-
-            # Cleanup
-            self.test_delete_event()
-
-        # Results
-        print("-" * 60)
-        print(f"📊 Test Results: {self.tests_passed}/{self.tests_run} passed")
+        self.test_create_event()
+        self.test_get_events()
+        self.test_event_detail()
         
-        if self.failed_tests:
-            print("\n❌ Failed Tests:")
-            for failure in self.failed_tests:
-                print(f"  • {failure['test']}: {failure['error']}")
+        # Event components tests
+        self.test_add_vendor()
+        self.test_add_budget_item()
+        self.test_add_guest()
+        self.test_add_task()
+        self.test_add_seating()
         
+        # Pro features tests (should work with professional_trial)
+        self.test_ai_chat()
+        self.test_magic_link_creation()
+        self.test_smart_nudge()
+        
+        # Cleanup test
+        self.test_delete_event_cascade()
+        
+        # Print summary
+        print("=" * 60)
+        print(f"📊 Tests completed: {self.tests_passed}/{self.tests_run} passed")
         success_rate = (self.tests_passed / self.tests_run * 100) if self.tests_run > 0 else 0
-        print(f"✨ Success Rate: {success_rate:.1f}%")
+        print(f"📈 Success rate: {success_rate:.1f}%")
         
-        return self.tests_passed == self.tests_run
+        if self.tests_passed == self.tests_run:
+            print("🎉 All tests passed!")
+            return 0
+        else:
+            print("⚠️  Some tests failed. Check the details above.")
+            return 1
 
 def main():
-    tester = EventPlannerAPITester()
-    success = tester.run_all_tests()
-    return 0 if success else 1
+    tester = EventCraftAPITester()
+    return tester.run_all_tests()
 
 if __name__ == "__main__":
     sys.exit(main())
