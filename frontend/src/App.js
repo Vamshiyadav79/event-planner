@@ -48,6 +48,16 @@ export const api = {
     const res = await fetch(`${API}${path}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } });
     if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
     return res.json();
+  },
+  patch: async (path, data) => {
+    const token = localStorage.getItem('token');
+    const res = await fetch(`${API}${path}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
+    return res.json();
   }
 };
 

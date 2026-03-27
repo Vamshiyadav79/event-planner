@@ -7,7 +7,11 @@ from pymongo import MongoClient
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from dotenv import load_dotenv
-import os, uuid, secrets, asyncio, resend
+import os
+import uuid
+import secrets
+import asyncio
+import resend
 
 load_dotenv()
 
@@ -81,7 +85,8 @@ class BudgetItemCreate(BaseModel):
     description: str
     estimated_cost: float = 0
     actual_cost: float = 0
-    paid: bool = False
+    amount_paid: float = 0
+    payment_method: str = ""
     notes: str = ""
 
 class GuestCreate(BaseModel):
@@ -91,6 +96,8 @@ class GuestCreate(BaseModel):
     rsvp_status: str = "pending"
     meal_preference: str = ""
     plus_one: bool = False
+    plus_one_name: str = ""
+    plus_one_meal: str = ""
     table_number: Optional[int] = None
     notes: str = ""
 
@@ -105,6 +112,7 @@ class TaskCreate(BaseModel):
 class SeatingCreate(BaseModel):
     table_name: str
     capacity: int = 8
+    shape: str = "round"
     guests: List[str] = []
     notes: str = ""
 
@@ -286,6 +294,22 @@ def update_budget_item(event_id: str, item_id: str, data: BudgetItemCreate, user
         raise HTTPException(status_code=404, detail="Budget item not found")
     return db.budget_items.find_one({"item_id": item_id}, {"_id": 0})
 
+@app.patch("/api/events/{event_id}/budget/{item_id}")
+async def patch_budget_item(event_id: str, item_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    if not body:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    allowed = {"category", "description", "estimated_cost", "actual_cost", "amount_paid", "payment_method", "notes"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields")
+    r = db.budget_items.update_one({"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": updates})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Budget item not found")
+    return db.budget_items.find_one({"item_id": item_id}, {"_id": 0})
+
 @app.delete("/api/events/{event_id}/budget/{item_id}")
 def delete_budget_item(event_id: str, item_id: str, user=Depends(get_user_from_header)):
     r = db.budget_items.delete_one({"item_id": item_id, "event_id": event_id, "user_id": user["user_id"]})
@@ -320,6 +344,39 @@ def delete_guest(event_id: str, guest_id: str, user=Depends(get_user_from_header
     if r.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Guest not found")
     return {"message": "Guest deleted"}
+
+@app.patch("/api/events/{event_id}/guests/{guest_id}")
+async def patch_guest(event_id: str, guest_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    if not body:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    allowed = {"name", "email", "phone", "rsvp_status", "meal_preference", "plus_one", "plus_one_name", "plus_one_meal", "table_number", "notes"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields")
+    r = db.guests.update_one({"guest_id": guest_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": updates})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Guest not found")
+    return db.guests.find_one({"guest_id": guest_id}, {"_id": 0})
+
+@app.post("/api/events/{event_id}/seating/{table_id}/assign")
+async def assign_guest_to_table(event_id: str, table_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    guest_name = body.get("guest_name", "")
+    if not guest_name:
+        raise HTTPException(status_code=400, detail="guest_name required")
+    table = db.seating.find_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]})
+    if not table:
+        raise HTTPException(status_code=404, detail="Table not found")
+    guests = table.get("guests", [])
+    if guest_name not in guests:
+        guests.append(guest_name)
+    db.seating.update_one({"table_id": table_id}, {"$set": {"guests": guests}})
+    return db.seating.find_one({"table_id": table_id}, {"_id": 0})
 
 # ── Tasks CRUD ────────────────────────────────────────────
 
@@ -368,6 +425,37 @@ def update_seating(event_id: str, table_id: str, data: SeatingCreate, user=Depen
     r = db.seating.update_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
     if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
+    return db.seating.find_one({"table_id": table_id}, {"_id": 0})
+
+@app.patch("/api/events/{event_id}/seating/{table_id}")
+async def patch_seating(event_id: str, table_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    if not body:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    allowed = {"table_name", "capacity", "shape", "guests", "notes"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields")
+    r = db.seating.update_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": updates})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Table not found")
+    return db.seating.find_one({"table_id": table_id}, {"_id": 0})
+
+@app.post("/api/events/{event_id}/seating/{table_id}/unassign")
+async def unassign_guest_from_table(event_id: str, table_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    guest_name = body.get("guest_name", "")
+    if not guest_name:
+        raise HTTPException(status_code=400, detail="guest_name required")
+    table = db.seating.find_one({"table_id": table_id, "event_id": event_id, "user_id": user["user_id"]})
+    if not table:
+        raise HTTPException(status_code=404, detail="Table not found")
+    guests = [g for g in table.get("guests", []) if g != guest_name]
+    db.seating.update_one({"table_id": table_id}, {"$set": {"guests": guests}})
     return db.seating.find_one({"table_id": table_id}, {"_id": 0})
 
 @app.delete("/api/events/{event_id}/seating/{table_id}")

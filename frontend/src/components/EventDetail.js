@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../App';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, LayoutDashboard, Users, DollarSign, CheckSquare,
   Armchair, Plus, Trash2, Edit3, Save, X, Clock, MapPin,
-  Link2, Send, Bell, Copy, Crown, Bot
+  Link2, Send, Bell, Copy, Crown, Search, ChevronDown, ChevronUp,
+  UserPlus, CreditCard, Banknote, Wallet, CircleDollarSign,
+  UtensilsCrossed, Music, Camera, Flower2, Truck, Shield, Monitor, Package
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -22,9 +24,17 @@ const TABS = [
 
 const STATUS_OPTIONS = ['planning', 'in_progress', 'completed', 'cancelled'];
 const RSVP_OPTIONS = ['pending', 'confirmed', 'declined', 'maybe'];
+const RSVP_COLORS = { pending: 'ec-badge-yellow', confirmed: 'ec-badge-green', declined: 'ec-badge-red', maybe: 'ec-badge-blue' };
 const VENDOR_CATS = ['Venue', 'Catering', 'Photography', 'Music/DJ', 'Florist', 'Decor', 'Transportation', 'Security', 'AV Equipment', 'Other'];
 const BUDGET_CATS = ['Venue', 'Catering', 'Entertainment', 'Decor', 'Photography', 'Transportation', 'Marketing', 'Staffing', 'Miscellaneous'];
+const BUDGET_ICONS = {
+  Venue: <MapPin size={14} />, Catering: <UtensilsCrossed size={14} />, Entertainment: <Music size={14} />,
+  Decor: <Flower2 size={14} />, Photography: <Camera size={14} />, Transportation: <Truck size={14} />,
+  Marketing: <CircleDollarSign size={14} />, Staffing: <Users size={14} />, Miscellaneous: <Package size={14} />,
+};
+const PAYMENT_METHODS = ['', 'Credit Card', 'Bank Transfer', 'Cash', 'Check', 'PayPal', 'Venmo', 'Other'];
 const PRIORITY_OPTIONS = ['low', 'medium', 'high', 'urgent'];
+const TABLE_SHAPES = ['round', 'rectangle', 'square', 'oval'];
 
 export default function EventDetail() {
   const { eventId } = useParams();
@@ -44,14 +54,22 @@ export default function EventDetail() {
 
   const [modal, setModal] = useState(null);
   const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'pending', notes: '' });
-  const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, paid: false, notes: '' });
-  const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, table_number: null, notes: '' });
+  const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' });
+  const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' });
-  const [sf, setSf] = useState({ table_name: '', capacity: 8, guests: [], notes: '' });
+  const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', guests: [], notes: '' });
   const [mlEmail, setMlEmail] = useState('');
   const [nudgeType, setNudgeType] = useState('rsvp_reminder');
   const [nudgeMsg, setNudgeMsg] = useState('');
   const [nudgeLoading, setNudgeLoading] = useState(false);
+
+  // Inline editing states
+  const [editingGuest, setEditingGuest] = useState(null);
+  const [editingBudget, setEditingBudget] = useState(null);
+  const [editingTable, setEditingTable] = useState(null);
+  const [expandedGuest, setExpandedGuest] = useState(null);
+  const [seatAssignSearch, setSeatAssignSearch] = useState('');
+  const [assigningTable, setAssigningTable] = useState(null);
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
   const isPro = tier === 'professional';
@@ -71,16 +89,64 @@ export default function EventDetail() {
 
   useEffect(() => { load(); }, [load]);
 
-  const saveEvent = async () => { try { const u = await api.put(`/api/events/${eventId}`, ef); setEvent(u); setEditEvent(false); toast.success('Updated'); } catch (e) { toast.error(e.message); } };
+  const saveEvent = async () => {
+    try { const u = await api.put(`/api/events/${eventId}`, ef); setEvent(u); setEditEvent(false); toast.success('Updated'); }
+    catch (e) { toast.error(e.message); }
+  };
 
+  // CRUD handlers
   const addVendor = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/vendors`, vf); setModal(null); setVf({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'pending', notes: '' }); load(); toast.success('Vendor added'); };
-  const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, paid: false, notes: '' }); load(); toast.success('Budget item added'); };
-  const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, gf); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, table_number: null, notes: '' }); load(); toast.success('Guest added'); };
+  const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
+  const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, gf); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' }); load(); toast.success('Guest added'); };
   const addTask = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/tasks`, tf); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' }); load(); toast.success('Task added'); };
-  const addTable = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/seating`, sf); setModal(null); setSf({ table_name: '', capacity: 8, guests: [], notes: '' }); load(); toast.success('Table added'); };
+  const addTable = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/seating`, sf); setModal(null); setSf({ table_name: '', capacity: 8, shape: 'round', guests: [], notes: '' }); load(); toast.success('Table added'); };
 
-  const toggleTask = async task => { await api.put(`/api/events/${eventId}/tasks/${task.task_id}`, { ...task, status: task.status === 'completed' ? 'pending' : 'completed' }); load(); };
-  const updateRsvp = async guest => { const next = { pending: 'confirmed', confirmed: 'declined', declined: 'pending', maybe: 'confirmed' }; await api.put(`/api/events/${eventId}/guests/${guest.guest_id}`, { ...guest, rsvp_status: next[guest.rsvp_status] || 'pending' }); load(); };
+  const toggleTask = async task => {
+    await api.put(`/api/events/${eventId}/tasks/${task.task_id}`, { ...task, status: task.status === 'completed' ? 'pending' : 'completed' });
+    load();
+  };
+
+  // Inline patch for guests
+  const patchGuest = async (guestId, updates) => {
+    try {
+      await api.patch(`/api/events/${eventId}/guests/${guestId}`, updates);
+      load();
+    } catch (e) { toast.error(e.message); }
+  };
+
+  // Inline patch for budget
+  const patchBudget = async (itemId, updates) => {
+    try {
+      await api.patch(`/api/events/${eventId}/budget/${itemId}`, updates);
+      load();
+    } catch (e) { toast.error(e.message); }
+  };
+
+  // Inline patch for seating table
+  const patchTable = async (tableId, updates) => {
+    try {
+      await api.patch(`/api/events/${eventId}/seating/${tableId}`, updates);
+      load();
+    } catch (e) { toast.error(e.message); }
+  };
+
+  // Assign guest to table
+  const assignGuest = async (tableId, guestName) => {
+    try {
+      await api.post(`/api/events/${eventId}/seating/${tableId}/assign`, { guest_name: guestName });
+      setSeatAssignSearch('');
+      load();
+      toast.success(`${guestName} assigned`);
+    } catch (e) { toast.error(e.message); }
+  };
+
+  // Unassign guest from table
+  const unassignGuest = async (tableId, guestName) => {
+    try {
+      await api.post(`/api/events/${eventId}/seating/${tableId}/unassign`, { guest_name: guestName });
+      load();
+    } catch (e) { toast.error(e.message); }
+  };
 
   const generateMagicLink = async () => {
     try {
@@ -107,20 +173,29 @@ export default function EventDetail() {
 
   const tE = budget.reduce((s, b) => s + (b.estimated_cost || 0), 0);
   const tA = budget.reduce((s, b) => s + (b.actual_cost || 0), 0);
+  const tPaid = budget.reduce((s, b) => s + (b.amount_paid || 0), 0);
   const cG = guests.filter(g => g.rsvp_status === 'confirmed').length;
   const cT = tasks.filter(t => t.status === 'completed').length;
+
+  // Get all assigned guest names across all tables
+  const assignedGuests = new Set(seating.flatMap(t => t.guests || []));
+  const unassignedGuests = guests.filter(g => !assignedGuests.has(g.name));
 
   return (
     <div style={{ minHeight: '100vh' }}>
       {/* Header */}
       <div style={{ borderBottom: '1px solid var(--border)', padding: '14px 24px' }}>
         <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-          <button data-testid="back-to-dashboard" onClick={() => nav('/dashboard')} className="ec-btn ec-btn-ghost" style={{ marginBottom: 10, padding: '4px 8px' }}><ArrowLeft size={14} /> Dashboard</button>
+          <button data-testid="back-to-dashboard" onClick={() => nav('/dashboard')} className="ec-btn ec-btn-ghost" style={{ marginBottom: 10, padding: '4px 8px' }}>
+            <ArrowLeft size={14} /> Dashboard
+          </button>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <h1 data-testid="event-title" style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>{event.title}</h1>
               <div style={{ display: 'flex', gap: 10, marginTop: 6, fontSize: 12, color: 'var(--text-secondary)', alignItems: 'center' }}>
-                <span className={`ec-badge ${event.status === 'completed' ? 'ec-badge-green' : event.status === 'in_progress' ? 'ec-badge-yellow' : 'ec-badge-blue'}`}>{event.status?.replace('_', ' ')}</span>
+                <span className={`ec-badge ${event.status === 'completed' ? 'ec-badge-green' : event.status === 'in_progress' ? 'ec-badge-yellow' : 'ec-badge-blue'}`}>
+                  {event.status?.replace('_', ' ')}
+                </span>
                 {event.date && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Clock size={12} />{new Date(event.date).toLocaleDateString()}</span>}
                 {event.location && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={12} />{event.location}</span>}
               </div>
@@ -130,7 +205,7 @@ export default function EventDetail() {
             </button>
           </div>
           {editEvent && (
-            <div className="ec-card" style={{ marginTop: 14, padding: 18 }}>
+            <div className="ec-glass" style={{ marginTop: 14, padding: 18, borderRadius: 14 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
                 <div><label className="ec-label">Title</label><input className="ec-input" value={ef.title || ''} onChange={e => setEf({...ef, title: e.target.value})} /></div>
                 <div><label className="ec-label">Status</label><select className="ec-input" value={ef.status || 'planning'} onChange={e => setEf({...ef, status: e.target.value})}>{STATUS_OPTIONS.map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></div>
@@ -142,7 +217,8 @@ export default function EventDetail() {
           )}
           <div style={{ display: 'flex', gap: 4, marginTop: 14, overflowX: 'auto' }}>
             {TABS.filter(t => (t.id !== 'portal' && t.id !== 'nudge') || isPro).map(t => (
-              <button key={t.id} data-testid={`tab-${t.id}`} className={`ec-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)} style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+              <button key={t.id} data-testid={`tab-${t.id}`} className={`ec-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}
+                style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
                 {t.icon} {t.label} {(t.id === 'portal' || t.id === 'nudge') && <Crown size={10} />}
               </button>
             ))}
@@ -154,37 +230,10 @@ export default function EventDetail() {
       <div style={{ maxWidth: 1120, margin: '0 auto', padding: '20px 24px 60px' }}>
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
 
-          {tab === 'overview' && (
-            <div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
-                {[
-                  { label: 'Vendors', value: vendors.length },
-                  { label: 'Budget', value: `$${tA.toLocaleString()} / $${(event.budget_total || tE).toLocaleString()}` },
-                  { label: 'Guests', value: `${cG}/${guests.length}` },
-                  { label: 'Tasks', value: `${cT}/${tasks.length}` },
-                  { label: 'Tables', value: seating.length },
-                ].map((s, i) => (
-                  <div key={i} className="ec-card" style={{ padding: 14 }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>{s.label}</p>
-                    <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.value}</p>
-                  </div>
-                ))}
-              </div>
-              {(event.budget_total > 0 || tE > 0) && (
-                <div className="ec-card" style={{ padding: 18, marginBottom: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 8 }}><span>Budget</span><span>{Math.round((tA / (event.budget_total || tE || 1)) * 100)}%</span></div>
-                  <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${Math.min(100, (tA / (event.budget_total || tE || 1)) * 100)}%`, background: tA > (event.budget_total || tE) ? 'var(--error)' : 'var(--accent)' }} /></div>
-                </div>
-              )}
-              {tasks.length > 0 && (
-                <div className="ec-card" style={{ padding: 18 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 8 }}><span>Tasks</span><span>{Math.round((cT / tasks.length) * 100)}%</span></div>
-                  <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${(cT / tasks.length) * 100}%`, background: 'var(--success)' }} /></div>
-                </div>
-              )}
-            </div>
-          )}
+          {/* ── OVERVIEW ── */}
+          {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} cG={cG} cT={cT} />}
 
+          {/* ── VENDORS ── */}
           {tab === 'vendors' && <CrudTab title="Vendors" items={vendors} onAdd={() => setModal('vendor')} onDelete={id => { api.del(`/api/events/${eventId}/vendors/${id}`); load(); }}
             cols={['Vendor', 'Category', 'Cost', 'Status']} renderRow={v => [
               <td key="n" style={{ fontWeight: 500 }}>{v.name}</td>, <td key="c">{v.category}</td>,
@@ -192,156 +241,58 @@ export default function EventDetail() {
               <td key="s"><span className={`ec-badge ${v.status === 'confirmed' ? 'ec-badge-green' : 'ec-badge-yellow'}`}>{v.status}</span></td>
             ]} idKey="vendor_id" />}
 
+          {/* ── BUDGET (Interactive) ── */}
           {tab === 'budget' && (
-            <div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
-                {[{ l: 'Estimated', v: tE }, { l: 'Actual', v: tA, warn: tA > tE }, { l: 'Remaining', v: tE - tA, warn: tE - tA < 0 }].map((s, i) => (
-                  <div key={i} className="ec-card" style={{ padding: 16 }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>{s.l}</p>
-                    <p style={{ fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-mono)', color: s.warn ? 'var(--error)' : undefined }}>${s.v.toLocaleString()}</p>
-                  </div>
-                ))}
-              </div>
-              <CrudTab title="Budget Items" items={budget} onAdd={() => setModal('budget')} onDelete={id => { api.del(`/api/events/${eventId}/budget/${id}`); load(); }}
-                cols={['Category', 'Description', 'Estimated', 'Actual', 'Paid']} renderRow={b => [
-                  <td key="c">{b.category}</td>, <td key="d">{b.description}</td>,
-                  <td key="e" style={{ fontFamily: 'var(--font-mono)' }}>${(b.estimated_cost || 0).toLocaleString()}</td>,
-                  <td key="a" style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>${(b.actual_cost || 0).toLocaleString()}</td>,
-                  <td key="p"><span className={`ec-badge ${b.paid ? 'ec-badge-green' : 'ec-badge-yellow'}`}>{b.paid ? 'Paid' : 'Unpaid'}</span></td>
-                ]} idKey="item_id" />
-            </div>
+            <BudgetTab
+              budget={budget} tE={tE} tA={tA} tPaid={tPaid} event={event}
+              editingBudget={editingBudget} setEditingBudget={setEditingBudget}
+              patchBudget={patchBudget} onAdd={() => setModal('budget')}
+              onDelete={id => { api.del(`/api/events/${eventId}/budget/${id}`); load(); }}
+            />
           )}
 
+          {/* ── GUESTS (Interactive) ── */}
           {tab === 'guests' && (
-            <div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
-                {[{ l: 'Confirmed', v: cG, cls: 'ec-badge-green' }, { l: 'Pending', v: guests.filter(g => g.rsvp_status === 'pending').length, cls: 'ec-badge-yellow' }, { l: 'Declined', v: guests.filter(g => g.rsvp_status === 'declined').length, cls: 'ec-badge-red' }, { l: 'Plus Ones', v: guests.filter(g => g.plus_one).length, cls: 'ec-badge-blue' }].map((s, i) => (
-                  <div key={i} className="ec-card" style={{ padding: 16 }}>
-                    <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.v}</p>
-                    <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.l}</p>
-                  </div>
-                ))}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <h2 style={{ fontSize: 15, fontWeight: 700 }}>Guests ({guests.length})</h2>
-                <button data-testid="add-guest-btn" onClick={() => setModal('guest')} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Guest</button>
-              </div>
-              {guests.length > 0 && (
-                <div className="ec-card" style={{ overflow: 'hidden' }}>
-                  <table className="ec-table"><thead><tr><th>Name</th><th>Email</th><th>RSVP</th><th>Meal</th><th>+1</th><th></th></tr></thead><tbody>
-                    {guests.map(g => <tr key={g.guest_id}>
-                      <td style={{ fontWeight: 500 }}>{g.name}</td><td style={{ fontSize: 12 }}>{g.email || '-'}</td>
-                      <td><button data-testid={`rsvp-toggle-${g.guest_id}`} onClick={() => updateRsvp(g)} className={`ec-badge ${g.rsvp_status === 'confirmed' ? 'ec-badge-green' : g.rsvp_status === 'declined' ? 'ec-badge-red' : 'ec-badge-yellow'}`} style={{ cursor: 'pointer', border: 'none' }}>{g.rsvp_status}</button></td>
-                      <td style={{ fontSize: 12 }}>{g.meal_preference || '-'}</td><td>{g.plus_one ? 'Yes' : '-'}</td>
-                      <td><button onClick={() => { api.del(`/api/events/${eventId}/guests/${g.guest_id}`); load(); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button></td>
-                    </tr>)}
-                  </tbody></table>
-                </div>
-              )}
-            </div>
+            <GuestsTab
+              guests={guests} cG={cG}
+              editingGuest={editingGuest} setEditingGuest={setEditingGuest}
+              expandedGuest={expandedGuest} setExpandedGuest={setExpandedGuest}
+              patchGuest={patchGuest} onAdd={() => setModal('guest')}
+              onDelete={id => { api.del(`/api/events/${eventId}/guests/${id}`); load(); }}
+              eventId={eventId} load={load}
+            />
           )}
 
+          {/* ── TIMELINE ── */}
           {tab === 'timeline' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <h2 style={{ fontSize: 15, fontWeight: 700 }}>Timeline ({tasks.length})</h2>
-                <button data-testid="add-task-btn" onClick={() => setModal('task')} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Task</button>
-              </div>
-              {tasks.length > 0 && (
-                <div className="ec-card" style={{ padding: 14, marginBottom: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 6 }}><span>{cT}/{tasks.length} done</span><span>{Math.round((cT / tasks.length) * 100)}%</span></div>
-                  <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${(cT / tasks.length) * 100}%`, background: 'var(--success)' }} /></div>
-                </div>
-              )}
-              {tasks.sort((a, b) => { const p = { urgent: 0, high: 1, medium: 2, low: 3 }; return (p[a.priority] || 2) - (p[b.priority] || 2); }).map(t => (
-                <div key={t.task_id} className="ec-card" style={{ padding: '12px 16px', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 12, opacity: t.status === 'completed' ? 0.5 : 1 }}>
-                  <button data-testid={`toggle-task-${t.task_id}`} onClick={() => toggleTask(t)} style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${t.status === 'completed' ? 'var(--success)' : 'var(--border)'}`, background: t.status === 'completed' ? 'var(--success)' : 'transparent', cursor: 'pointer', flexShrink: 0 }} />
-                  <div style={{ flex: 1 }}>
-                    <p style={{ fontSize: 13, fontWeight: 500, textDecoration: t.status === 'completed' ? 'line-through' : 'none' }}>{t.title}</p>
-                    {t.due_date && <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{new Date(t.due_date).toLocaleDateString()}</p>}
-                  </div>
-                  <span className={`ec-badge ${t.priority === 'urgent' ? 'ec-badge-red' : t.priority === 'high' ? 'ec-badge-yellow' : 'ec-badge-gray'}`}>{t.priority}</span>
-                  <button onClick={() => { api.del(`/api/events/${eventId}/tasks/${t.task_id}`); load(); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
-                </div>
-              ))}
-            </div>
+            <TimelineTab tasks={tasks} cT={cT} toggleTask={toggleTask} onAdd={() => setModal('task')}
+              onDelete={id => { api.del(`/api/events/${eventId}/tasks/${id}`); load(); }} />
           )}
 
+          {/* ── SEATING (Interactive) ── */}
           {tab === 'seating' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <h2 style={{ fontSize: 15, fontWeight: 700 }}>Seating ({seating.length} tables)</h2>
-                <button data-testid="add-table-btn" onClick={() => setModal('seating')} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Table</button>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
-                {seating.map(t => (
-                  <div key={t.table_id} className="ec-card ec-card-hover" style={{ padding: 18, textAlign: 'center' }}>
-                    <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'var(--surface-hover)', border: '2px solid var(--border)', margin: '0 auto 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <div><p style={{ fontWeight: 700, fontSize: 14 }}>{t.table_name}</p><p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.guests?.length || 0}/{t.capacity}</p></div>
-                    </div>
-                    {t.guests?.map((g, i) => <span key={i} style={{ display: 'inline-block', background: 'var(--surface-hover)', borderRadius: 4, padding: '2px 8px', fontSize: 11, margin: 2 }}>{g}</span>)}
-                    <div style={{ marginTop: 10 }}><button onClick={() => { api.del(`/api/events/${eventId}/seating/${t.table_id}`); load(); }} className="ec-btn ec-btn-ghost" style={{ fontSize: 11, color: 'var(--error)' }}>Remove</button></div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <SeatingTab
+              seating={seating} guests={guests} unassignedGuests={unassignedGuests}
+              editingTable={editingTable} setEditingTable={setEditingTable}
+              assigningTable={assigningTable} setAssigningTable={setAssigningTable}
+              seatAssignSearch={seatAssignSearch} setSeatAssignSearch={setSeatAssignSearch}
+              patchTable={patchTable} assignGuest={assignGuest} unassignGuest={unassignGuest}
+              onAdd={() => setModal('seating')}
+              onDelete={id => { api.del(`/api/events/${eventId}/seating/${id}`); load(); }}
+            />
           )}
 
+          {/* ── CLIENT PORTAL ── */}
           {tab === 'portal' && isPro && (
-            <div>
-              <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Client Portal <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Generate read-only links for clients to view event progress.</p>
-              <div className="ec-card" style={{ padding: 18, marginBottom: 20 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input data-testid="magic-link-email" className="ec-input" placeholder="Client email (optional)" value={mlEmail} onChange={e => setMlEmail(e.target.value)} />
-                  <button data-testid="generate-magic-link-btn" onClick={generateMagicLink} className="ec-btn ec-btn-primary"><Link2 size={14} /> Generate Link</button>
-                </div>
-              </div>
-              {magicLinks.length > 0 && (
-                <div className="ec-card" style={{ overflow: 'hidden' }}>
-                  <table className="ec-table"><thead><tr><th>Created</th><th>Client</th><th>Expires</th><th>Views</th><th></th></tr></thead><tbody>
-                    {magicLinks.map(l => <tr key={l.link_id}>
-                      <td style={{ fontSize: 12 }}>{new Date(l.created_at).toLocaleString()}</td>
-                      <td>{l.client_email || '-'}</td>
-                      <td style={{ fontSize: 12 }}>{new Date(l.expires_at).toLocaleString()}</td>
-                      <td style={{ fontFamily: 'var(--font-mono)' }}>{l.used_count}</td>
-                      <td style={{ display: 'flex', gap: 6 }}>
-                        <button data-testid={`copy-link-${l.link_id}`} onClick={() => copyPortalLink(l.token)} className="ec-btn ec-btn-ghost" style={{ padding: 4 }}><Copy size={13} /></button>
-                        <button onClick={async () => { await api.del(`/api/magic-link/${l.link_id}`); load(); }} className="ec-btn ec-btn-ghost" style={{ padding: 4, color: 'var(--error)' }}><Trash2 size={13} /></button>
-                      </td>
-                    </tr>)}
-                  </tbody></table>
-                </div>
-              )}
-            </div>
+            <PortalTab mlEmail={mlEmail} setMlEmail={setMlEmail} generateMagicLink={generateMagicLink}
+              magicLinks={magicLinks} copyPortalLink={copyPortalLink} load={load} />
           )}
 
+          {/* ── SMART NUDGE ── */}
           {tab === 'nudge' && isPro && (
-            <div>
-              <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Smart-Nudge <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Send automated reminders via in-app notifications + email.</p>
-              <div className="ec-card" style={{ padding: 18 }}>
-                <div style={{ marginBottom: 14 }}>
-                  <label className="ec-label">Nudge Type</label>
-                  <select data-testid="nudge-type-select" className="ec-input" value={nudgeType} onChange={e => setNudgeType(e.target.value)}>
-                    <option value="rsvp_reminder">RSVP Reminder (to pending guests with emails)</option>
-                    <option value="vendor_contract">Vendor Contract Reminder (to pending vendors)</option>
-                  </select>
-                </div>
-                <div style={{ marginBottom: 14 }}>
-                  <label className="ec-label">Custom Message (optional)</label>
-                  <textarea data-testid="nudge-message-input" className="ec-input" rows={3} value={nudgeMsg} onChange={e => setNudgeMsg(e.target.value)} placeholder="Leave blank to use default reminder template..." style={{ resize: 'vertical' }} />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {nudgeType === 'rsvp_reminder' ? `${guests.filter(g => g.rsvp_status === 'pending' && g.email).length} pending guests with email` : `${vendors.filter(v => v.status === 'pending' && v.contact_email).length} pending vendors with email`}
-                  </p>
-                  <button data-testid="send-nudge-btn" onClick={sendNudge} className="ec-btn ec-btn-primary" disabled={nudgeLoading}>
-                    {nudgeLoading ? 'Sending...' : <><Send size={14} /> Send Nudge</>}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <NudgeTab nudgeType={nudgeType} setNudgeType={setNudgeType} nudgeMsg={nudgeMsg}
+              setNudgeMsg={setNudgeMsg} nudgeLoading={nudgeLoading} sendNudge={sendNudge}
+              guests={guests} vendors={vendors} />
           )}
         </motion.div>
       </div>
@@ -367,6 +318,10 @@ export default function EventDetail() {
                 <FI l="Estimated ($)" v={bf.estimated_cost} s={v => setBf({...bf, estimated_cost: parseFloat(v) || 0})} t="number" tid="budget-estimated-input" />
                 <FI l="Actual ($)" v={bf.actual_cost} s={v => setBf({...bf, actual_cost: parseFloat(v) || 0})} t="number" tid="budget-actual-input" />
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <FI l="Amount Paid ($)" v={bf.amount_paid} s={v => setBf({...bf, amount_paid: parseFloat(v) || 0})} t="number" tid="budget-paid-input" />
+                <FS l="Payment Method" v={bf.payment_method} s={v => setBf({...bf, payment_method: v})} opts={PAYMENT_METHODS} tid="budget-payment-method-select" />
+              </div>
             </ModalForm>}
             {modal === 'guest' && <ModalForm title="Add Guest" onSubmit={addGuest} onCancel={() => setModal(null)}>
               <FI l="Name" v={gf.name} s={v => setGf({...gf, name: v})} r tid="guest-name-input" />
@@ -375,6 +330,18 @@ export default function EventDetail() {
                 <FS l="RSVP" v={gf.rsvp_status} s={v => setGf({...gf, rsvp_status: v})} opts={RSVP_OPTIONS} tid="guest-rsvp-select" />
               </div>
               <FI l="Meal Preference" v={gf.meal_preference} s={v => setGf({...gf, meal_preference: v})} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13 }}>
+                  <input type="checkbox" checked={gf.plus_one} onChange={e => setGf({...gf, plus_one: e.target.checked})} style={{ accentColor: 'var(--accent)' }} />
+                  Has +1
+                </label>
+              </div>
+              {gf.plus_one && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, paddingLeft: 16, borderLeft: '2px solid var(--accent-soft)' }}>
+                  <FI l="+1 Name" v={gf.plus_one_name} s={v => setGf({...gf, plus_one_name: v})} tid="guest-plus-one-name" />
+                  <FI l="+1 Meal" v={gf.plus_one_meal} s={v => setGf({...gf, plus_one_meal: v})} tid="guest-plus-one-meal" />
+                </div>
+              )}
             </ModalForm>}
             {modal === 'task' && <ModalForm title="Add Task" onSubmit={addTask} onCancel={() => setModal(null)}>
               <FI l="Title" v={tf.title} s={v => setTf({...tf, title: v})} r tid="task-title-input" />
@@ -389,7 +356,7 @@ export default function EventDetail() {
                 <FI l="Table Name" v={sf.table_name} s={v => setSf({...sf, table_name: v})} r tid="table-name-input" />
                 <FI l="Capacity" v={sf.capacity} s={v => setSf({...sf, capacity: parseInt(v) || 8})} t="number" tid="table-capacity-input" />
               </div>
-              <FI l="Guests (comma-separated)" v="" s={v => setSf({...sf, guests: v.split(',').map(s => s.trim()).filter(Boolean)})} />
+              <FS l="Shape" v={sf.shape} s={v => setSf({...sf, shape: v})} opts={TABLE_SHAPES} tid="table-shape-select" />
             </ModalForm>}
           </div>
         </div>
@@ -398,18 +365,507 @@ export default function EventDetail() {
   );
 }
 
-// Helper components
-function CrudTab({ title, items, onAdd, onDelete, cols, renderRow, idKey }) {
+/* ═══════════════════════════════════════════════════
+   OVERVIEW TAB
+   ═══════════════════════════════════════════════════ */
+function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, cG, cT }) {
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
+        {[
+          { label: 'Vendors', value: vendors.length },
+          { label: 'Budget', value: `$${tA.toLocaleString()} / $${(event.budget_total || tE).toLocaleString()}` },
+          { label: 'Guests', value: `${cG}/${guests.length}` },
+          { label: 'Tasks', value: `${cT}/${tasks.length}` },
+          { label: 'Tables', value: seating.length },
+        ].map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
+            className="ec-glass" style={{ padding: 16, borderRadius: 14 }}>
+            <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>{s.label}</p>
+            <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.value}</p>
+          </motion.div>
+        ))}
+      </div>
+      {(event.budget_total > 0 || tE > 0) && (
+        <div className="ec-glass" style={{ padding: 18, marginBottom: 16, borderRadius: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 8 }}><span>Budget</span><span>{Math.round((tA / (event.budget_total || tE || 1)) * 100)}%</span></div>
+          <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${Math.min(100, (tA / (event.budget_total || tE || 1)) * 100)}%`, background: tA > (event.budget_total || tE) ? 'var(--error)' : 'var(--accent)' }} /></div>
+        </div>
+      )}
+      {tasks.length > 0 && (
+        <div className="ec-glass" style={{ padding: 18, borderRadius: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 8 }}><span>Tasks</span><span>{Math.round((cT / tasks.length) * 100)}%</span></div>
+          <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${(cT / tasks.length) * 100}%`, background: 'var(--success)' }} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   BUDGET TAB (Interactive with inline editing)
+   ═══════════════════════════════════════════════════ */
+function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudget, patchBudget, onAdd, onDelete }) {
+  const remaining = tA - tPaid;
+  const budgetCap = event.budget_total || tE || 1;
+
+  const getBadgeColor = (item) => {
+    const paid = item.amount_paid || 0;
+    const actual = item.actual_cost || 0;
+    if (actual === 0) return 'ec-badge-gray';
+    if (paid >= actual) return 'ec-badge-green';
+    if (paid >= actual * 0.5) return 'ec-badge-yellow';
+    return 'ec-badge-red';
+  };
+
+  const getBadgeLabel = (item) => {
+    const paid = item.amount_paid || 0;
+    const actual = item.actual_cost || 0;
+    if (actual === 0) return 'N/A';
+    if (paid >= actual) return 'Paid';
+    if (paid >= actual * 0.5) return 'Partial';
+    return 'Unpaid';
+  };
+
+  return (
+    <div>
+      {/* Summary cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
+        {[
+          { l: 'Estimated', v: tE, icon: <CircleDollarSign size={16} /> },
+          { l: 'Actual', v: tA, warn: tA > budgetCap, icon: <DollarSign size={16} /> },
+          { l: 'Total Paid', v: tPaid, icon: <Wallet size={16} /> },
+          { l: 'Remaining Owed', v: remaining, warn: remaining > 0, icon: <CreditCard size={16} /> },
+        ].map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
+            className="ec-glass" style={{ padding: 16, borderRadius: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <div style={{ color: s.warn ? 'var(--error)' : 'var(--accent)', opacity: 0.7 }}>{s.icon}</div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>{s.l}</p>
+            </div>
+            <p data-testid={`budget-summary-${s.l.toLowerCase().replace(/ /g, '-')}`}
+              style={{ fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-mono)', color: s.warn ? 'var(--error)' : undefined }}>
+              ${s.v.toLocaleString()}
+            </p>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Budget Items Table */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>Budget Items ({budget.length})</h2>
+        <button data-testid="add-budget-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Item</button>
+      </div>
+      {budget.length === 0 ? (
+        <EmptyState icon={<DollarSign size={32} />} title="No budget items yet" desc="Add your first budget item to start tracking costs." />
+      ) : (
+        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <table className="ec-table">
+            <thead>
+              <tr>
+                <th style={{ width: 30 }}></th>
+                <th>Category</th>
+                <th>Description</th>
+                <th>Estimated</th>
+                <th>Actual</th>
+                <th>Paid</th>
+                <th>Remaining</th>
+                <th>Method</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {budget.map(item => {
+                const isEditing = editingBudget === item.item_id;
+                const itemRemaining = (item.actual_cost || 0) - (item.amount_paid || 0);
+                return (
+                  <tr key={item.item_id} data-testid={`budget-row-${item.item_id}`}>
+                    <td>
+                      <div className="ec-cat-icon" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                        {BUDGET_ICONS[item.category] || <Package size={14} />}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: 12, fontWeight: 500 }}>{item.category}</td>
+                    <td>{isEditing ? (
+                      <input className="ec-inline-edit" defaultValue={item.description}
+                        onBlur={e => patchBudget(item.item_id, { description: e.target.value })} autoFocus />
+                    ) : <span style={{ cursor: 'pointer' }} onClick={() => setEditingBudget(item.item_id)}>{item.description || '-'}</span>}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>${(item.estimated_cost || 0).toLocaleString()}</td>
+                    <td>{isEditing ? (
+                      <input className="ec-inline-edit" type="number" defaultValue={item.actual_cost || 0} style={{ width: 90 }}
+                        onBlur={e => patchBudget(item.item_id, { actual_cost: parseFloat(e.target.value) || 0 })} />
+                    ) : <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
+                        onClick={() => setEditingBudget(item.item_id)}>${(item.actual_cost || 0).toLocaleString()}</span>}</td>
+                    <td>{isEditing ? (
+                      <input className="ec-inline-edit" type="number" defaultValue={item.amount_paid || 0} style={{ width: 90 }}
+                        onBlur={e => patchBudget(item.item_id, { amount_paid: parseFloat(e.target.value) || 0 })} />
+                    ) : <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, cursor: 'pointer' }}
+                        onClick={() => setEditingBudget(item.item_id)}>${(item.amount_paid || 0).toLocaleString()}</span>}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: itemRemaining > 0 ? 'var(--error)' : 'var(--success)' }}>
+                      ${itemRemaining.toLocaleString()}
+                    </td>
+                    <td>{isEditing ? (
+                      <select className="ec-inline-edit" defaultValue={item.payment_method || ''} style={{ width: 100 }}
+                        onChange={e => patchBudget(item.item_id, { payment_method: e.target.value })}>
+                        {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m || 'None'}</option>)}
+                      </select>
+                    ) : <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.payment_method || '-'}</span>}</td>
+                    <td><span className={`ec-badge ${getBadgeColor(item)}`}>{getBadgeLabel(item)}</span></td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button data-testid={`edit-budget-${item.item_id}`}
+                          onClick={() => setEditingBudget(isEditing ? null : item.item_id)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: isEditing ? 'var(--accent)' : 'var(--text-muted)' }}>
+                          {isEditing ? <Save size={13} /> : <Edit3 size={13} />}
+                        </button>
+                        <button onClick={() => onDelete(item.item_id)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   GUESTS TAB (Interactive with inline editing, RSVP dropdown, +1 sub-row)
+   ═══════════════════════════════════════════════════ */
+function GuestsTab({ guests, cG, editingGuest, setEditingGuest, expandedGuest, setExpandedGuest, patchGuest, onAdd, onDelete }) {
+  return (
+    <div>
+      {/* RSVP Summary */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
+        {[
+          { l: 'Confirmed', v: cG, cls: 'ec-badge-green' },
+          { l: 'Pending', v: guests.filter(g => g.rsvp_status === 'pending').length, cls: 'ec-badge-yellow' },
+          { l: 'Declined', v: guests.filter(g => g.rsvp_status === 'declined').length, cls: 'ec-badge-red' },
+          { l: 'Plus Ones', v: guests.filter(g => g.plus_one).length, cls: 'ec-badge-blue' },
+        ].map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
+            className="ec-glass" style={{ padding: 16, borderRadius: 14 }}>
+            <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.v}</p>
+            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.l}</p>
+          </motion.div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>Guests ({guests.length})</h2>
+        <button data-testid="add-guest-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Guest</button>
+      </div>
+
+      {guests.length === 0 ? (
+        <EmptyState icon={<Users size={32} />} title="No guests yet" desc="Add your first guest to start tracking RSVPs." />
+      ) : (
+        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <table className="ec-table">
+            <thead><tr><th>Name</th><th>Email</th><th>RSVP</th><th>Meal</th><th>+1</th><th></th></tr></thead>
+            <tbody>
+              {guests.map(g => {
+                const isEditing = editingGuest === g.guest_id;
+                const isExpanded = expandedGuest === g.guest_id;
+                return (
+                  <React.Fragment key={g.guest_id}>
+                    <tr data-testid={`guest-row-${g.guest_id}`}>
+                      <td>{isEditing ? (
+                        <input className="ec-inline-edit" defaultValue={g.name} autoFocus
+                          onBlur={e => { patchGuest(g.guest_id, { name: e.target.value }); setEditingGuest(null); }} />
+                      ) : <span style={{ fontWeight: 500, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>{g.name}</span>}</td>
+
+                      <td>{isEditing ? (
+                        <input className="ec-inline-edit" defaultValue={g.email}
+                          onBlur={e => patchGuest(g.guest_id, { email: e.target.value })} />
+                      ) : <span style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>{g.email || '-'}</span>}</td>
+
+                      <td>
+                        <select data-testid={`rsvp-select-${g.guest_id}`}
+                          className={`ec-badge ${RSVP_COLORS[g.rsvp_status] || 'ec-badge-gray'}`}
+                          value={g.rsvp_status}
+                          onChange={e => patchGuest(g.guest_id, { rsvp_status: e.target.value })}
+                          style={{ cursor: 'pointer', border: 'none', outline: 'none', appearance: 'auto', paddingRight: 4 }}>
+                          {RSVP_OPTIONS.map(o => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
+                        </select>
+                      </td>
+
+                      <td>{isEditing ? (
+                        <input className="ec-inline-edit" defaultValue={g.meal_preference}
+                          onBlur={e => patchGuest(g.guest_id, { meal_preference: e.target.value })} />
+                      ) : <span style={{ fontSize: 12 }}>{g.meal_preference || '-'}</span>}</td>
+
+                      <td>
+                        {g.plus_one ? (
+                          <button data-testid={`expand-plus-one-${g.guest_id}`}
+                            onClick={() => setExpandedGuest(isExpanded ? null : g.guest_id)}
+                            className="ec-badge ec-badge-blue" style={{ cursor: 'pointer', border: 'none', display: 'flex', alignItems: 'center', gap: 3 }}>
+                            <UserPlus size={10} /> +1 {isExpanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                          </button>
+                        ) : (
+                          <button onClick={() => patchGuest(g.guest_id, { plus_one: true })}
+                            style={{ background: 'none', border: '1px dashed var(--border)', borderRadius: 6, padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer' }}>
+                            Add +1
+                          </button>
+                        )}
+                      </td>
+
+                      <td>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button data-testid={`edit-guest-${g.guest_id}`}
+                            onClick={() => setEditingGuest(isEditing ? null : g.guest_id)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: isEditing ? 'var(--accent)' : 'var(--text-muted)' }}>
+                            {isEditing ? <Save size={13} /> : <Edit3 size={13} />}
+                          </button>
+                          <button data-testid={`delete-guest-${g.guest_id}`} onClick={() => onDelete(g.guest_id)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                    {/* +1 Sub-row */}
+                    {g.plus_one && isExpanded && (
+                      <tr data-testid={`plus-one-row-${g.guest_id}`} style={{ background: 'var(--accent-soft)' }}>
+                        <td style={{ paddingLeft: 32, fontStyle: 'italic', fontSize: 12 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <UserPlus size={12} color="var(--accent)" />
+                            <input className="ec-inline-edit" defaultValue={g.plus_one_name || ''}
+                              placeholder="Guest +1 name"
+                              onBlur={e => patchGuest(g.guest_id, { plus_one_name: e.target.value })}
+                              style={{ fontStyle: 'normal' }} />
+                          </div>
+                        </td>
+                        <td colSpan={2} style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+1 of {g.name}</td>
+                        <td>
+                          <input className="ec-inline-edit" defaultValue={g.plus_one_meal || ''}
+                            placeholder="Meal pref."
+                            onBlur={e => patchGuest(g.guest_id, { plus_one_meal: e.target.value })} />
+                        </td>
+                        <td>
+                          <button onClick={() => patchGuest(g.guest_id, { plus_one: false, plus_one_name: '', plus_one_meal: '' })}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', fontSize: 11 }}>
+                            Remove +1
+                          </button>
+                        </td>
+                        <td></td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   TIMELINE TAB
+   ═══════════════════════════════════════════════════ */
+function TimelineTab({ tasks, cT, toggleTask, onAdd, onDelete }) {
+  const sorted = [...tasks].sort((a, b) => {
+    const p = { urgent: 0, high: 1, medium: 2, low: 3 };
+    return (p[a.priority] || 2) - (p[b.priority] || 2);
+  });
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <h2 style={{ fontSize: 15, fontWeight: 700 }}>{title} ({items.length})</h2>
-        <button data-testid={`add-${title.toLowerCase().replace(' ', '-')}-btn`} onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add</button>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>Timeline ({tasks.length})</h2>
+        <button data-testid="add-task-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Task</button>
       </div>
-      {items.length > 0 && (
-        <div className="ec-card" style={{ overflow: 'hidden' }}>
-          <table className="ec-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}<th></th></tr></thead><tbody>
-            {items.map(item => <tr key={item[idKey]}>{renderRow(item)}<td><button onClick={() => { onDelete(item[idKey]); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button></td></tr>)}
+      {tasks.length > 0 && (
+        <div className="ec-glass" style={{ padding: 14, marginBottom: 16, borderRadius: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+            <span>{cT}/{tasks.length} done</span><span>{Math.round((cT / tasks.length) * 100)}%</span>
+          </div>
+          <div className="ec-progress"><div className="ec-progress-fill" style={{ width: `${(cT / tasks.length) * 100}%`, background: 'var(--success)' }} /></div>
+        </div>
+      )}
+      {tasks.length === 0 ? (
+        <EmptyState icon={<CheckSquare size={32} />} title="No tasks yet" desc="Add tasks to build your event timeline." />
+      ) : sorted.map(t => (
+        <motion.div key={t.task_id} initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }}
+          className="ec-glass" style={{ padding: '12px 16px', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 12, borderRadius: 12, opacity: t.status === 'completed' ? 0.5 : 1 }}>
+          <button data-testid={`toggle-task-${t.task_id}`} onClick={() => toggleTask(t)}
+            style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${t.status === 'completed' ? 'var(--success)' : 'var(--border)'}`, background: t.status === 'completed' ? 'var(--success)' : 'transparent', cursor: 'pointer', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <p style={{ fontSize: 13, fontWeight: 500, textDecoration: t.status === 'completed' ? 'line-through' : 'none' }}>{t.title}</p>
+            {t.due_date && <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{new Date(t.due_date).toLocaleDateString()}</p>}
+          </div>
+          <span className={`ec-badge ${t.priority === 'urgent' ? 'ec-badge-red' : t.priority === 'high' ? 'ec-badge-yellow' : 'ec-badge-gray'}`}>{t.priority}</span>
+          <button onClick={() => onDelete(t.task_id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   SEATING TAB (Interactive with edit modal, search & assign)
+   ═══════════════════════════════════════════════════ */
+function SeatingTab({ seating, guests, unassignedGuests, editingTable, setEditingTable, assigningTable, setAssigningTable,
+  seatAssignSearch, setSeatAssignSearch, patchTable, assignGuest, unassignGuest, onAdd, onDelete }) {
+
+  const filteredGuests = unassignedGuests.filter(g =>
+    g.name.toLowerCase().includes(seatAssignSearch.toLowerCase())
+  );
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>Seating Plan ({seating.length} tables)</h2>
+        <button data-testid="add-table-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Table</button>
+      </div>
+
+      {seating.length === 0 ? (
+        <EmptyState icon={<Armchair size={32} />} title="No tables yet" desc="Create seating tables and assign guests to them." />
+      ) : (
+        <div className="ec-floor-plan">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 20 }}>
+            {seating.map(t => {
+              const isEditing = editingTable === t.table_id;
+              const isAssigning = assigningTable === t.table_id;
+              const occupancy = (t.guests?.length || 0) / (t.capacity || 1);
+              const shapeClass = t.shape === 'round' || t.shape === 'oval' ? 'ec-table-round' : 'ec-table-rect';
+
+              return (
+                <motion.div key={t.table_id} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
+                  data-testid={`seating-card-${t.table_id}`}
+                  className="ec-glass" style={{ borderRadius: 16, overflow: 'hidden' }}>
+
+                  {/* Table visual */}
+                  <div style={{ padding: 20, textAlign: 'center', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div className={shapeClass} style={{
+                      width: t.shape === 'rectangle' ? 100 : 80, height: 80,
+                      background: `linear-gradient(135deg, var(--accent-soft), var(--surface-hover))`,
+                      border: `2px solid ${occupancy >= 1 ? 'var(--success)' : occupancy > 0.5 ? 'var(--warning)' : 'var(--border)'}`,
+                      margin: '0 auto 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column'
+                    }}>
+                      {isEditing ? (
+                        <input className="ec-inline-edit" defaultValue={t.table_name} autoFocus
+                          style={{ textAlign: 'center', fontWeight: 700, fontSize: 13, background: 'transparent', width: '90%' }}
+                          onBlur={e => { patchTable(t.table_id, { table_name: e.target.value }); setEditingTable(null); }} />
+                      ) : (
+                        <p style={{ fontWeight: 700, fontSize: 14 }}>{t.table_name}</p>
+                      )}
+                      <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.guests?.length || 0}/{t.capacity}</p>
+                    </div>
+
+                    {/* Shape & capacity editing */}
+                    {isEditing && (
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}>
+                        <select className="ec-inline-edit" defaultValue={t.shape} style={{ width: 90, textAlign: 'center', fontSize: 11 }}
+                          onChange={e => patchTable(t.table_id, { shape: e.target.value })}>
+                          {TABLE_SHAPES.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <input className="ec-inline-edit" type="number" defaultValue={t.capacity} style={{ width: 50, textAlign: 'center', fontSize: 11 }}
+                          onBlur={e => patchTable(t.table_id, { capacity: parseInt(e.target.value) || 8 })} />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Assigned guests */}
+                  <div style={{ padding: 14 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
+                      {(t.guests || []).map((g, i) => (
+                        <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'var(--surface-hover)', borderRadius: 6, padding: '3px 8px', fontSize: 11 }}>
+                          {g}
+                          <button data-testid={`unassign-${t.table_id}-${i}`} onClick={() => unassignGuest(t.table_id, g)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0, lineHeight: 1 }}>
+                            <X size={10} />
+                          </button>
+                        </span>
+                      ))}
+                      {(!t.guests || t.guests.length === 0) && <span style={{ fontSize: 11, color: 'var(--text-muted)', fontStyle: 'italic' }}>No guests assigned</span>}
+                    </div>
+
+                    {/* Search & assign */}
+                    {isAssigning && (
+                      <div style={{ marginBottom: 10 }}>
+                        <div style={{ position: 'relative', marginBottom: 6 }}>
+                          <Search size={12} style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                          <input data-testid={`seat-search-${t.table_id}`}
+                            className="ec-input" placeholder="Search guests..."
+                            value={seatAssignSearch} onChange={e => setSeatAssignSearch(e.target.value)}
+                            style={{ paddingLeft: 26, fontSize: 11, padding: '5px 8px 5px 26px' }} autoFocus />
+                        </div>
+                        <div style={{ maxHeight: 120, overflowY: 'auto' }}>
+                          {filteredGuests.length === 0 ? (
+                            <p style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: 8 }}>No unassigned guests found</p>
+                          ) : filteredGuests.map(g => (
+                            <button key={g.guest_id} data-testid={`assign-guest-${g.guest_id}-to-${t.table_id}`}
+                              onClick={() => assignGuest(t.table_id, g.name)}
+                              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '5px 8px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, borderRadius: 4, color: 'var(--text)' }}
+                              onMouseEnter={e => e.target.style.background = 'var(--surface-hover)'}
+                              onMouseLeave={e => e.target.style.background = 'transparent'}>
+                              <UserPlus size={12} color="var(--accent)" /> {g.name}
+                              <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 'auto' }}>{g.rsvp_status}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Actions */}
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                      <button data-testid={`assign-btn-${t.table_id}`}
+                        onClick={() => { setAssigningTable(isAssigning ? null : t.table_id); setSeatAssignSearch(''); }}
+                        className="ec-btn ec-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
+                        {isAssigning ? <><X size={11} /> Close</> : <><UserPlus size={11} /> Assign</>}
+                      </button>
+                      <button data-testid={`edit-table-${t.table_id}`}
+                        onClick={() => setEditingTable(isEditing ? null : t.table_id)}
+                        className="ec-btn ec-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
+                        {isEditing ? <><Save size={11} /> Done</> : <><Edit3 size={11} /> Edit</>}
+                      </button>
+                      <button onClick={() => onDelete(t.table_id)}
+                        className="ec-btn ec-btn-ghost" style={{ fontSize: 11, padding: '4px 10px', color: 'var(--error)' }}>
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   CLIENT PORTAL TAB
+   ═══════════════════════════════════════════════════ */
+function PortalTab({ mlEmail, setMlEmail, generateMagicLink, magicLinks, copyPortalLink, load }) {
+  return (
+    <div>
+      <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Client Portal <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
+      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Generate read-only links for clients to view event progress.</p>
+      <div className="ec-glass" style={{ padding: 18, marginBottom: 20, borderRadius: 14 }}>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input data-testid="magic-link-email" className="ec-input" placeholder="Client email (optional)" value={mlEmail} onChange={e => setMlEmail(e.target.value)} />
+          <button data-testid="generate-magic-link-btn" onClick={generateMagicLink} className="ec-btn ec-btn-primary"><Link2 size={14} /> Generate Link</button>
+        </div>
+      </div>
+      {magicLinks.length > 0 && (
+        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <table className="ec-table"><thead><tr><th>Created</th><th>Client</th><th>Expires</th><th>Views</th><th></th></tr></thead><tbody>
+            {magicLinks.map(l => <tr key={l.link_id}>
+              <td style={{ fontSize: 12 }}>{new Date(l.created_at).toLocaleString()}</td>
+              <td>{l.client_email || '-'}</td>
+              <td style={{ fontSize: 12 }}>{new Date(l.expires_at).toLocaleString()}</td>
+              <td style={{ fontFamily: 'var(--font-mono)' }}>{l.used_count}</td>
+              <td style={{ display: 'flex', gap: 6 }}>
+                <button data-testid={`copy-link-${l.link_id}`} onClick={() => copyPortalLink(l.token)} className="ec-btn ec-btn-ghost" style={{ padding: 4 }}><Copy size={13} /></button>
+                <button onClick={async () => { await api.del(`/api/magic-link/${l.link_id}`); load(); }} className="ec-btn ec-btn-ghost" style={{ padding: 4, color: 'var(--error)' }}><Trash2 size={13} /></button>
+              </td>
+            </tr>)}
           </tbody></table>
         </div>
       )}
@@ -417,8 +873,83 @@ function CrudTab({ title, items, onAdd, onDelete, cols, renderRow, idKey }) {
   );
 }
 
+/* ═══════════════════════════════════════════════════
+   SMART NUDGE TAB
+   ═══════════════════════════════════════════════════ */
+function NudgeTab({ nudgeType, setNudgeType, nudgeMsg, setNudgeMsg, nudgeLoading, sendNudge, guests, vendors }) {
+  return (
+    <div>
+      <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Smart-Nudge <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
+      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Send automated reminders via in-app notifications + email.</p>
+      <div className="ec-glass" style={{ padding: 18, borderRadius: 14 }}>
+        <div style={{ marginBottom: 14 }}>
+          <label className="ec-label">Nudge Type</label>
+          <select data-testid="nudge-type-select" className="ec-input" value={nudgeType} onChange={e => setNudgeType(e.target.value)}>
+            <option value="rsvp_reminder">RSVP Reminder (to pending guests with emails)</option>
+            <option value="vendor_contract">Vendor Contract Reminder (to pending vendors)</option>
+          </select>
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label className="ec-label">Custom Message (optional)</label>
+          <textarea data-testid="nudge-message-input" className="ec-input" rows={3} value={nudgeMsg} onChange={e => setNudgeMsg(e.target.value)} placeholder="Leave blank to use default reminder template..." style={{ resize: 'vertical' }} />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {nudgeType === 'rsvp_reminder' ? `${guests.filter(g => g.rsvp_status === 'pending' && g.email).length} pending guests with email` : `${vendors.filter(v => v.status === 'pending' && v.contact_email).length} pending vendors with email`}
+          </p>
+          <button data-testid="send-nudge-btn" onClick={sendNudge} className="ec-btn ec-btn-primary" disabled={nudgeLoading}>
+            {nudgeLoading ? 'Sending...' : <><Send size={14} /> Send Nudge</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   HELPER COMPONENTS
+   ═══════════════════════════════════════════════════ */
+function CrudTab({ title, items, onAdd, onDelete, cols, renderRow, idKey }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>{title} ({items.length})</h2>
+        <button data-testid={`add-${title.toLowerCase().replace(' ', '-')}-btn`} onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add</button>
+      </div>
+      {items.length === 0 ? (
+        <EmptyState icon={<Package size={32} />} title={`No ${title.toLowerCase()} yet`} desc={`Add your first ${title.toLowerCase().slice(0, -1)} to get started.`} />
+      ) : (
+        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <table className="ec-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}<th></th></tr></thead><tbody>
+            {items.map(item => <tr key={item[idKey]}>{renderRow(item)}<td><button onClick={() => onDelete(item[idKey])} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><Trash2 size={13} /></button></td></tr>)}
+          </tbody></table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ icon, title, desc }) {
+  return (
+    <div className="ec-glass" style={{ borderRadius: 20, padding: '48px 24px', textAlign: 'center' }}>
+      <div style={{ color: 'var(--text-muted)', opacity: 0.4, marginBottom: 14 }}>{icon}</div>
+      <p style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{title}</p>
+      <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{desc}</p>
+    </div>
+  );
+}
+
 function ModalForm({ title, children, onSubmit, onCancel }) {
-  return (<form onSubmit={onSubmit}><h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>{title}</h3><div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div><div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18 }}><button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button><button type="submit" className="ec-btn ec-btn-primary">Add</button></div></form>);
+  return (
+    <form onSubmit={onSubmit}>
+      <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>{title}</h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18 }}>
+        <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
+        <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary">Add</button>
+      </div>
+    </form>
+  );
 }
 
 function FI({ l, v, s, t = 'text', r, tid }) {
@@ -426,5 +957,5 @@ function FI({ l, v, s, t = 'text', r, tid }) {
 }
 
 function FS({ l, v, s, opts, tid }) {
-  return <div><label className="ec-label">{l}</label><select data-testid={tid} className="ec-input" value={v} onChange={e => s(e.target.value)}>{opts.map(o => <option key={o} value={o}>{typeof o === 'string' ? o.charAt(0).toUpperCase() + o.slice(1) : o}</option>)}</select></div>;
+  return <div><label className="ec-label">{l}</label><select data-testid={tid} className="ec-input" value={v} onChange={e => s(e.target.value)}>{opts.map(o => <option key={o} value={o}>{typeof o === 'string' ? (o || 'None') : o}</option>)}</select></div>;
 }

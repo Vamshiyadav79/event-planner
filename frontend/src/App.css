@@ -61,3 +61,37 @@
 
 /* Trial banner */
 .ec-trial-badge { display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #2563eb, #7c3aed); color: white; font-size: 12px; font-weight: 600; padding: 6px 14px; border-radius: 999px; }
+
+/* Glassmorphism */
+.ec-glass { background: rgba(255,255,255,0.6); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 30px rgba(0,0,0,0.04); }
+[data-theme="dark"] .ec-glass { background: rgba(24,24,27,0.65); border: 1px solid rgba(255,255,255,0.06); box-shadow: 0 4px 30px rgba(0,0,0,0.3); }
+
+/* Progress Ring */
+.ec-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.ec-ring svg { transform: rotate(-90deg); }
+.ec-ring-track { fill: none; stroke: var(--border); }
+.ec-ring-fill { fill: none; stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.6s ease; }
+.ec-ring-text { position: absolute; font-size: 13px; font-weight: 700; font-family: var(--font-mono); }
+
+/* Smooth Tabs */
+.ec-tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg-secondary); border-radius: 10px; border: 1px solid var(--border); }
+.ec-tab-pill { padding: 7px 16px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-secondary); transition: all 0.2s ease; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
+.ec-tab-pill:hover { color: var(--text); }
+.ec-tab-pill.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+[data-theme="dark"] .ec-tab-pill.active { box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+
+/* Inline editable */
+.ec-inline-edit { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; font: inherit; font-size: 13px; color: var(--text); outline: none; width: 100%; transition: all 0.15s; }
+.ec-inline-edit:hover { border-color: var(--border); }
+.ec-inline-edit:focus { border-color: var(--accent); background: var(--bg); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+/* Floor plan bg */
+.ec-floor-plan { background-image: radial-gradient(circle, var(--border) 1px, transparent 1px); background-size: 24px 24px; border-radius: 16px; min-height: 400px; padding: 32px; }
+
+/* Seating shapes */
+.ec-table-round { border-radius: 50%; }
+.ec-table-rect { border-radius: 12px; }
+
+/* Category icons */
+.ec-cat-icon { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+
