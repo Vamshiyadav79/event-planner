@@ -235,8 +235,9 @@ export default function EventDetail() {
 
           {/* ── VENDORS ── */}
           {tab === 'vendors' && <CrudTab title="Vendors" items={vendors} onAdd={() => setModal('vendor')} onDelete={id => { api.del(`/api/events/${eventId}/vendors/${id}`); load(); }}
-            cols={['Vendor', 'Category', 'Cost', 'Status']} renderRow={v => [
+            cols={['Vendor', 'Category', 'Phone', 'Cost', 'Status']} renderRow={v => [
               <td key="n" style={{ fontWeight: 500 }}>{v.name}</td>, <td key="c">{v.category}</td>,
+              <td key="ph" style={{ fontSize: 12 }}>{v.contact_phone || '-'}</td>,
               <td key="co" style={{ fontFamily: 'var(--font-mono)' }}>${(v.cost || 0).toLocaleString()}</td>,
               <td key="s"><span className={`ec-badge ${v.status === 'confirmed' ? 'ec-badge-green' : 'ec-badge-yellow'}`}>{v.status}</span></td>
             ]} idKey="vendor_id" />}
@@ -307,7 +308,10 @@ export default function EventDetail() {
                 <FS l="Category" v={vf.category} s={v => setVf({...vf, category: v})} opts={VENDOR_CATS} tid="vendor-category-select" />
                 <FI l="Cost ($)" v={vf.cost} s={v => setVf({...vf, cost: parseFloat(v) || 0})} t="number" tid="vendor-cost-input" />
               </div>
-              <FI l="Email" v={vf.contact_email} s={v => setVf({...vf, contact_email: v})} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <FI l="Email" v={vf.contact_email} s={v => setVf({...vf, contact_email: v})} tid="vendor-email-input" />
+                <FI l="Phone" v={vf.contact_phone} s={v => setVf({...vf, contact_phone: v})} tid="vendor-phone-input" />
+              </div>
             </ModalForm>}
             {modal === 'budget' && <ModalForm title="Add Budget Item" onSubmit={addBudgetItem} onCancel={() => setModal(null)}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
