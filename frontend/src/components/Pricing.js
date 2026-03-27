@@ -50,9 +50,29 @@ export default function Pricing() {
           ))}
         </div>
 
-        <div className="ec-card" style={{ marginTop: 32, padding: 24, textAlign: 'center' }}>
-          <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Need a custom plan for your team?</p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Contact us at hello@eventcraft.io for enterprise pricing.</p>
+        {/* Privacy & Rights Footer */}
+        <div style={{ marginTop: 48, borderTop: '1px solid var(--border)', paddingTop: 32, textAlign: 'left' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32 }}>
+            <div>
+              <h3 style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Privacy Policy</h3>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.8 }}>
+                EventCraft is committed to protecting your privacy. We collect only essential information needed to provide our services. Your event data, guest lists, and financial information are encrypted and never shared with third parties. We use industry-standard security practices including TLS encryption and secure database storage. You may request deletion of your data at any time by contacting our support team.
+              </p>
+            </div>
+            <div>
+              <h3 style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Ownership & Rights</h3>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.8 }}>
+                All content you create on EventCraft — including events, budgets, guest lists, and vendor records — remains your intellectual property. EventCraft does not claim ownership over any user-generated content. Our platform, brand, and software are the property of EventCraft Inc. By using our services, you agree to our Terms of Service. All rights reserved.
+              </p>
+            </div>
+          </div>
+          <div style={{ marginTop: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Sparkles size={14} color="var(--accent)" />
+              <span style={{ fontSize: 13, fontWeight: 600 }}>EventCraft</span>
+            </div>
+            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>© 2026 EventCraft Inc. All rights reserved.</p>
+          </div>
         </div>
       </div>
     </div>
