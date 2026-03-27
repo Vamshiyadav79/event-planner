@@ -457,31 +457,37 @@ def get_portal_data(token: str):
 @app.post("/api/ai/chat")
 async def ai_chat(data: AIRequest, user=Depends(get_user_from_header)):
     check_feature(user["user_id"], "ai_assistant")
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    context = ""
-    if data.event_id:
-        event = db.events.find_one({"event_id": data.event_id, "user_id": user["user_id"]}, {"_id": 0})
-        if event:
-            vendors = list(db.vendors.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-            budget = list(db.budget_items.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-            guests_count = db.guests.count_documents({"event_id": data.event_id})
-            confirmed = db.guests.count_documents({"event_id": data.event_id, "rsvp_status": "confirmed"})
-            tasks = list(db.tasks.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-            context = f"\nEvent: {event.get('title')} ({event.get('event_type')})\nDate: {event.get('date')}\nLocation: {event.get('location')}\nBudget: ${event.get('budget_total', 0)}\nGuests: {guests_count} total, {confirmed} confirmed\nVendors: {len(vendors)}\nTasks: {len(tasks)} ({sum(1 for t in tasks if t.get('status')=='completed')} done)\n"
-    session_id = f"event_assistant_{user['user_id']}_{data.event_id or 'general'}"
-    chat = LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=session_id,
-        system_message=f"You are EventCraft AI, an expert event planning assistant. You help with venue selection, vendor coordination, budget optimization, timeline management, guest logistics, and creative event ideas. Be concise, actionable, and professional. Use bullet points for lists.{context}"
-    ).with_model("gemini", "gemini-3-flash-preview")
-    msg = UserMessage(text=data.message)
-    response = await chat.send_message(msg)
-    db.ai_history.insert_one({
-        "user_id": user["user_id"], "event_id": data.event_id,
-        "message": data.message, "response": response,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    })
-    return {"response": response}
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        context = ""
+        if data.event_id:
+            event = db.events.find_one({"event_id": data.event_id, "user_id": user["user_id"]}, {"_id": 0})
+            if event:
+                vendors = list(db.vendors.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+                budget = list(db.budget_items.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+                guests_count = db.guests.count_documents({"event_id": data.event_id})
+                confirmed = db.guests.count_documents({"event_id": data.event_id, "rsvp_status": "confirmed"})
+                tasks = list(db.tasks.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+                context = f"\nEvent: {event.get('title')} ({event.get('event_type')})\nDate: {event.get('date')}\nLocation: {event.get('location')}\nBudget: ${event.get('budget_total', 0)}\nGuests: {guests_count} total, {confirmed} confirmed\nVendors: {len(vendors)}\nTasks: {len(tasks)} ({sum(1 for t in tasks if t.get('status')=='completed')} done)\n"
+        session_id = f"event_assistant_{user['user_id']}_{data.event_id or 'general'}"
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=session_id,
+            system_message=f"You are EventCraft AI, an expert event planning assistant. You help with venue selection, vendor coordination, budget optimization, timeline management, guest logistics, and creative event ideas. Be concise, actionable, and professional. Use bullet points for lists.{context}"
+        ).with_model("gemini", "gemini-3-flash-preview")
+        msg = UserMessage(text=data.message)
+        response = await chat.send_message(msg)
+        db.ai_history.insert_one({
+            "user_id": user["user_id"], "event_id": data.event_id,
+            "message": data.message, "response": response,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
+        return {"response": response}
+    except Exception as e:
+        error_msg = str(e)
+        if "Budget" in error_msg or "budget" in error_msg:
+            raise HTTPException(status_code=429, detail="AI assistant budget limit reached. Please go to Profile > Universal Key > Add Balance to continue using the AI assistant.")
+        raise HTTPException(status_code=500, detail=f"AI service error: {error_msg}")
 
 @app.get("/api/ai/history")
 def get_ai_history(event_id: Optional[str] = None, user=Depends(get_user_from_header)):

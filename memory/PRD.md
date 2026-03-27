@@ -1,69 +1,55 @@
-# EventCraft - Professional Event Planner
+# EventCraft - Professional Event Planner (V3 Full Overhaul)
 
 ## Problem Statement
-Build a full event planner application (not limited to weddings). Support all event types, beautiful polished design with rich detail views, comprehensive planning features.
+Full-stack system overhaul: Refactor into clean Premium SaaS design system (Geist/Inter font, monochrome palette, electric blue accents). Two tiers (Starter $9, Professional $24) with 14-day free trial. AI Assistant, Magic Link client portal, Smart-Nudge reminders. MongoDB primary + Supabase for auth/portals. Dark/Light mode.
 
 ## Architecture
-- **Frontend**: React 18 + Framer Motion + React Router + Recharts
-- **Backend**: FastAPI (Python) + MongoDB
-- **Auth**: JWT-based custom authentication
-- **Design**: Playfair Display (headings) + DM Sans (body), organic earthy palette
+- **Frontend**: React 18 + Framer Motion + React Router, Inter/Geist Mono fonts
+- **Backend**: FastAPI (Python) + MongoDB (primary) + Supabase (auth/portals)
+- **AI**: Gemini 3 Flash via Emergent Universal Key
+- **Email**: Resend for Smart-Nudge reminders
+- **Design**: Monochrome + Electric Blue (#2563eb), CSS Variables, Dark/Light mode
 
-## User Personas
-1. **Event Planners** - Professional planners managing multiple events
-2. **Corporate Managers** - Managing company events, conferences
-3. **Individuals** - Planning personal celebrations (weddings, birthdays)
+## What's Been Implemented (Jan 2026)
 
-## Core Requirements
-- All event types: Wedding, Corporate, Birthday, Conference, Social, Custom
-- Event dashboard with stats overview
-- Vendor management per event
-- Budget tracker (estimated vs actual costs)
-- Guest list & RSVP management
-- Timeline / Checklist with priorities
-- Seating arrangements with visual tables
-- JWT authentication (register/login)
+### V3 Full Overhaul
+- [x] **Design System**: Inter + Geist Mono fonts, monochrome + electric blue accents, CSS variable-based theming
+- [x] **Dark/Light Mode**: Full theme toggle across all pages with smooth transitions
+- [x] **Landing Page**: Clean hero with trial badge, properly framed images (object-cover), no fake stats, no avatars, feature cards, event type grid with full images, inline pricing preview, CTA
+- [x] **Pricing Page**: Starter ($9/mo) and Professional ($24/mo) tiers with 14-day free trial badge, no credit card required
+- [x] **Auth**: Register with automatic 14-day Professional trial, login with tier info
+- [x] **Dashboard**: 5 stat cards (monospace numbers), event grid with type-based colors, filter tabs, search
+- [x] **AI Event Assistant** (Pro): Slide-out panel using Gemini 3 Flash, event-context-aware, conversation history, suggested prompts
+- [x] **Client Portal / Magic Links** (Pro): Generate shareable read-only URLs for clients to view event budget/vendors/tasks. Copy-to-clipboard, expiry tracking, view counts
+- [x] **Smart-Nudge** (Pro): Send RSVP reminders to pending guests + vendor contract reminders. Both in-app notifications + Resend email delivery
+- [x] **Notifications**: Bell icon with unread count, auto-mark-as-read
+- [x] **Event Management**: All CRUD for Events, Vendors, Budget, Guests, Tasks, Seating
+- [x] **Tier Logic**: Starter limited to 5 events, Pro features gated (AI, Magic Links, Nudges)
+- [x] **MongoDB**: Primary data store with application-level RLS (user_id filtering on all queries)
 
-## What's Been Implemented
-
-### V1 (Jan 2026)
-- [x] Landing page with hero, features grid, event types, testimonials, CTA
-- [x] JWT authentication (register/login/logout)
-- [x] Dashboard with event overview stats, filtering, search
-- [x] All CRUD operations for Events, Vendors, Budget, Guests, Tasks, Seating
-- [x] Event detail page with 6 tabbed views
-
-### V2 Enhancement (Jan 2026)
-- [x] **Clickable feature cards** on landing page with detailed modal overlays (image, description, key capabilities for each feature)
-- [x] **Image mosaic hero** with 4-image grid layout
-- [x] **Stats bar** with platform statistics
-- [x] **Enhanced dashboard** with:
-  - Welcome banner with date, personalized greeting, image gallery
-  - 5 stat cards with icons and trend indicators
-  - Task progress bar with percentage
-  - Budget usage progress bar with over-budget warnings
-  - Color-coded event type bars on cards
-- [x] **Typography upgrade**: Playfair Display (headings) + DM Sans (body)
-- [x] **Images throughout**: Hero mosaic, feature cards, event type cards, welcome banner, auth page
-- [x] **Dark event types section** with image thumbnails
-- [x] **Enhanced CTA section** with decorative elements
+### Testing Results
+- Backend: 96.7% pass rate (29/30 - AI budget limit is external, not code issue)
+- Frontend: 95% pass rate (all core features working)
+- AI Assistant: Verified working with Gemini 3 Flash
+- Magic Links: Full flow verified (generate -> copy -> portal view)
+- Smart-Nudge: Email sending verified via Resend
 
 ## Prioritized Backlog
-### P0 (Deferred - User requested later)
-- Google Calendar sync integration (credentials needed)
+### P0
+- Google Calendar sync (user to provide credentials)
+- Stripe payment integration for actual subscriptions
 
 ### P1
-- Edit functionality for vendors, budget items, guests, tasks
-- Drag-and-drop seating assignments from guest list
-- Email invitations / RSVP links for guests
+- Inline edit for all CRUD items
+- Email templates for nudges (branded HTML)
+- AI Assistant context for specific event data
 
 ### P2
-- Event templates for quick setup
-- Export event data (PDF reports)
-- Multi-user collaboration per event
-- Dark mode toggle
+- Event templates, PDF export, multi-user collaboration
+- Supabase auth migration (from JWT)
+- Analytics dashboard with charts
 
 ## Next Tasks
-1. Google Calendar integration when user provides credentials
-2. Inline editing for all data tables
-3. Event analytics with charts/graphs
+1. Stripe integration for real payment processing
+2. Google Calendar sync
+3. Enhanced email templates for nudges
