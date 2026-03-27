@@ -8,7 +8,7 @@ import {
   Link2, Send, Bell, Copy, Crown, Search, ChevronDown, ChevronUp,
   UserPlus, CreditCard, Banknote, Wallet, CircleDollarSign,
   UtensilsCrossed, Music, Camera, Flower2, Truck, Shield, Monitor, Package,
-  Circle, RectangleHorizontal, Hash
+  Circle, RectangleHorizontal, Hash, Mail, Phone
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -27,6 +27,15 @@ const STATUS_OPTIONS = ['planning', 'in_progress', 'completed', 'cancelled'];
 const RSVP_OPTIONS = ['pending', 'confirmed', 'declined', 'maybe'];
 const RSVP_COLORS = { pending: 'ec-badge-yellow', confirmed: 'ec-badge-green', declined: 'ec-badge-red', maybe: 'ec-badge-blue' };
 const VENDOR_CATS = ['Venue', 'Catering', 'Photography', 'Music/DJ', 'Florist', 'Decor', 'Transportation', 'Security', 'AV Equipment', 'Other'];
+const VENDOR_STATUSES = ['inquiry', 'negotiating', 'contract_sent', 'booked', 'completed'];
+const VENDOR_STATUS_COLORS = {
+  inquiry: 'ec-badge-gray', negotiating: 'ec-badge-yellow', contract_sent: 'ec-badge-blue',
+  booked: 'ec-badge-green', completed: 'ec-badge-green',
+};
+const VENDOR_STATUS_LABELS = {
+  inquiry: 'Inquiry', negotiating: 'Negotiating', contract_sent: 'Contract Sent',
+  booked: 'Booked', completed: 'Completed',
+};
 const BUDGET_CATS = ['Venue', 'Catering', 'Entertainment', 'Decor', 'Photography', 'Transportation', 'Marketing', 'Staffing', 'Miscellaneous'];
 const BUDGET_ICONS = {
   Venue: <MapPin size={14} />, Catering: <UtensilsCrossed size={14} />, Entertainment: <Music size={14} />,
@@ -54,12 +63,15 @@ export default function EventDetail() {
   const [ef, setEf] = useState({});
 
   const [modal, setModal] = useState(null);
-  const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'pending', notes: '' });
+  const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'inquiry', notes: '' });
   const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' });
   const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' });
   const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', quantity: 1, guests: [], notes: '' });
   const [mlEmail, setMlEmail] = useState('');
+  const loadSavedVendors = async () => {
+    try { const sv = await api.get('/api/vendors/saved'); setSavedVendors(sv); } catch {}
+  };
   const [nudgeType, setNudgeType] = useState('rsvp_reminder');
   const [nudgeMsg, setNudgeMsg] = useState('');
   const [nudgeLoading, setNudgeLoading] = useState(false);
@@ -68,9 +80,11 @@ export default function EventDetail() {
   const [editingGuest, setEditingGuest] = useState(null);
   const [editingBudget, setEditingBudget] = useState(null);
   const [editingTable, setEditingTable] = useState(null);
+  const [editingVendor, setEditingVendor] = useState(null);
   const [expandedGuest, setExpandedGuest] = useState(null);
   const [seatAssignSearch, setSeatAssignSearch] = useState('');
   const [assigningTable, setAssigningTable] = useState(null);
+  const [savedVendors, setSavedVendors] = useState([]);
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
   const isPro = tier === 'professional';
@@ -96,7 +110,46 @@ export default function EventDetail() {
   };
 
   // CRUD handlers
-  const addVendor = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/vendors`, vf); setModal(null); setVf({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'pending', notes: '' }); load(); toast.success('Vendor added'); };
+  const addVendor = async e => {
+    e.preventDefault();
+    try {
+      const v = await api.post(`/api/events/${eventId}/vendors`, vf);
+      // Budget sync: auto-create budget line item if cost > 0
+      if (vf.cost > 0) {
+        await api.post(`/api/events/${eventId}/budget`, {
+          category: vf.category, description: `Vendor: ${vf.name}`,
+          estimated_cost: vf.cost, actual_cost: vf.cost, amount_paid: 0, payment_method: '', notes: `Auto-synced from vendor ${vf.name}`
+        });
+      }
+      setModal(null);
+      setVf({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'inquiry', notes: '' });
+      load();
+      toast.success('Vendor added');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  // Inline patch for vendors (+ budget sync on cost change)
+  const patchVendor = async (vendorId, updates) => {
+    try {
+      const result = await api.patch(`/api/events/${eventId}/vendors/${vendorId}`, updates);
+      // Budget sync: if cost changed, find matching budget item and update
+      if (updates.cost !== undefined) {
+        const vendorName = result.name;
+        const matchingBudget = budget.find(b => b.description === `Vendor: ${vendorName}`);
+        if (matchingBudget) {
+          await api.patch(`/api/events/${eventId}/budget/${matchingBudget.item_id}`, {
+            estimated_cost: updates.cost, actual_cost: updates.cost
+          });
+        } else if (updates.cost > 0) {
+          await api.post(`/api/events/${eventId}/budget`, {
+            category: result.category, description: `Vendor: ${vendorName}`,
+            estimated_cost: updates.cost, actual_cost: updates.cost, amount_paid: 0, payment_method: '', notes: `Auto-synced from vendor ${vendorName}`
+          });
+        }
+      }
+      load();
+    } catch (e) { toast.error(e.message); }
+  };
   const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
   const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, gf); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', plus_one: false, plus_one_name: '', plus_one_meal: '', table_number: null, notes: '' }); load(); toast.success('Guest added'); };
   const addTask = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/tasks`, tf); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '' }); load(); toast.success('Task added'); };
@@ -249,14 +302,16 @@ export default function EventDetail() {
           {/* ── OVERVIEW ── */}
           {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} cG={cG} cT={cT} />}
 
-          {/* ── VENDORS ── */}
-          {tab === 'vendors' && <CrudTab title="Vendors" items={vendors} onAdd={() => setModal('vendor')} onDelete={id => { api.del(`/api/events/${eventId}/vendors/${id}`); load(); }}
-            cols={['Vendor', 'Category', 'Phone', 'Cost', 'Status']} renderRow={v => [
-              <td key="n" style={{ fontWeight: 500 }}>{v.name}</td>, <td key="c">{v.category}</td>,
-              <td key="ph" style={{ fontSize: 12 }}>{v.contact_phone || '-'}</td>,
-              <td key="co" style={{ fontFamily: 'var(--font-mono)' }}>${(v.cost || 0).toLocaleString()}</td>,
-              <td key="s"><span className={`ec-badge ${v.status === 'confirmed' ? 'ec-badge-green' : 'ec-badge-yellow'}`}>{v.status}</span></td>
-            ]} idKey="vendor_id" />}
+          {/* ── VENDORS (Interactive) ── */}
+          {tab === 'vendors' && (
+            <VendorsTab
+              vendors={vendors} event={event}
+              editingVendor={editingVendor} setEditingVendor={setEditingVendor}
+              patchVendor={patchVendor}
+              onAdd={() => { loadSavedVendors(); setModal('vendor'); }}
+              onDelete={id => { api.del(`/api/events/${eventId}/vendors/${id}`); load(); }}
+            />
+          )}
 
           {/* ── BUDGET (Interactive) ── */}
           {tab === 'budget' && (
@@ -318,17 +373,9 @@ export default function EventDetail() {
       {modal && (
         <div className="ec-modal-overlay" onClick={() => setModal(null)}>
           <div className={modal === 'seating' ? 'ec-modal ec-glass ec-modal-glow' : 'ec-modal'} onClick={e => e.stopPropagation()} style={modal === 'seating' ? { maxWidth: 440 } : undefined}>
-            {modal === 'vendor' && <ModalForm title="Add Vendor" onSubmit={addVendor} onCancel={() => setModal(null)}>
-              <FI l="Name" v={vf.name} s={v => setVf({...vf, name: v})} r tid="vendor-name-input" />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FS l="Category" v={vf.category} s={v => setVf({...vf, category: v})} opts={VENDOR_CATS} tid="vendor-category-select" />
-                <FI l="Cost ($)" v={vf.cost} s={v => setVf({...vf, cost: parseFloat(v) || 0})} t="number" tid="vendor-cost-input" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FI l="Email" v={vf.contact_email} s={v => setVf({...vf, contact_email: v})} tid="vendor-email-input" />
-                <FI l="Phone" v={vf.contact_phone} s={v => setVf({...vf, contact_phone: v})} tid="vendor-phone-input" />
-              </div>
-            </ModalForm>}
+            {modal === 'vendor' && (
+              <AddVendorModal vf={vf} setVf={setVf} savedVendors={savedVendors} onSubmit={addVendor} onCancel={() => setModal(null)} />
+            )}
             {modal === 'budget' && <ModalForm title="Add Budget Item" onSubmit={addBudgetItem} onCancel={() => setModal(null)}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <FS l="Category" v={bf.category} s={v => setBf({...bf, category: v})} opts={BUDGET_CATS} tid="budget-category-select" />
@@ -378,6 +425,269 @@ export default function EventDetail() {
         </div>
       )}
     </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   VENDORS TAB (Interactive with inline editing, status dropdown, budget sync)
+   ═══════════════════════════════════════════════════ */
+function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVendor, onAdd, onDelete }) {
+  const statusCounts = VENDOR_STATUSES.reduce((acc, s) => {
+    acc[s] = vendors.filter(v => v.status === s).length;
+    return acc;
+  }, {});
+  const totalCost = vendors.reduce((s, v) => s + (v.cost || 0), 0);
+
+  return (
+    <div>
+      {/* Summary row */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 20 }}>
+        {[
+          { l: 'Total', v: vendors.length, sub: `$${totalCost.toLocaleString()}` },
+          { l: 'Booked', v: statusCounts.booked || 0, cls: 'ec-badge-green' },
+          { l: 'Negotiating', v: statusCounts.negotiating || 0, cls: 'ec-badge-yellow' },
+          { l: 'Inquiry', v: statusCounts.inquiry || 0, cls: 'ec-badge-gray' },
+        ].map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
+            className="ec-glass" style={{ padding: 14, borderRadius: 14 }}>
+            <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{s.v}</p>
+            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.l}</p>
+            {s.sub && <p style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 2 }}>{s.sub}</p>}
+          </motion.div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 700 }}>Vendors ({vendors.length})</h2>
+        <button data-testid="add-vendors-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Vendor</button>
+      </div>
+
+      {vendors.length === 0 ? (
+        <EmptyState icon={<Users size={32} />} title="No vendors yet" desc="Add your first vendor to start managing your event team." />
+      ) : (
+        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <table className="ec-table ec-table-hover">
+            <thead>
+              <tr><th>Vendor</th><th>Category</th><th>Contact</th><th>Cost</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+              {vendors.map(v => {
+                const isEditing = editingVendor === v.vendor_id;
+                const statusKey = v.status || 'inquiry';
+                return (
+                  <tr key={v.vendor_id} data-testid={`vendor-row-${v.vendor_id}`}>
+                    <td style={{ fontWeight: 600 }}>{v.name}</td>
+                    <td style={{ fontSize: 12 }}>{v.category}</td>
+
+                    {/* Contact: email with mail icon + inline-editable phone */}
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        {v.contact_email && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 12, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.contact_email}</span>
+                            <a data-testid={`mail-vendor-${v.vendor_id}`}
+                              href={`mailto:${v.contact_email}?subject=${encodeURIComponent(`${event?.title || 'Event'} - Inquiry`)}`}
+                              title="Send email" style={{ color: 'var(--accent)', lineHeight: 1, flexShrink: 0 }}>
+                              <Mail size={12} />
+                            </a>
+                          </div>
+                        )}
+                        {isEditing ? (
+                          <input data-testid={`vendor-phone-edit-${v.vendor_id}`} className="ec-inline-edit" defaultValue={v.contact_phone || ''} placeholder="Phone"
+                            onBlur={e => patchVendor(v.vendor_id, { contact_phone: e.target.value })} style={{ fontSize: 11, width: 130 }} />
+                        ) : (
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+                            onClick={() => setEditingVendor(v.vendor_id)}>
+                            <Phone size={10} /> {v.contact_phone || 'Add phone'}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Inline-editable cost */}
+                    <td>
+                      {isEditing ? (
+                        <input data-testid={`vendor-cost-edit-${v.vendor_id}`} className="ec-inline-edit" type="number" defaultValue={v.cost || 0}
+                          style={{ width: 90, fontFamily: 'var(--font-mono)', fontWeight: 600 }}
+                          onBlur={e => patchVendor(v.vendor_id, { cost: parseFloat(e.target.value) || 0 })} />
+                      ) : (
+                        <span data-testid={`vendor-cost-${v.vendor_id}`}
+                          style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
+                          onClick={() => setEditingVendor(v.vendor_id)}>
+                          ${(v.cost || 0).toLocaleString()}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Status dropdown */}
+                    <td>
+                      <select data-testid={`vendor-status-${v.vendor_id}`}
+                        className={`ec-badge ${VENDOR_STATUS_COLORS[statusKey] || 'ec-badge-gray'}`}
+                        value={statusKey}
+                        onChange={e => patchVendor(v.vendor_id, { status: e.target.value })}
+                        style={{ cursor: 'pointer', border: 'none', outline: 'none', appearance: 'auto', paddingRight: 4 }}>
+                        {VENDOR_STATUSES.map(s => <option key={s} value={s}>{VENDOR_STATUS_LABELS[s]}</option>)}
+                      </select>
+                    </td>
+
+                    {/* Actions */}
+                    <td>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button data-testid={`edit-vendor-${v.vendor_id}`}
+                          onClick={() => setEditingVendor(isEditing ? null : v.vendor_id)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: isEditing ? 'var(--accent)' : 'var(--text-muted)' }}>
+                          {isEditing ? <Save size={13} /> : <Edit3 size={13} />}
+                        </button>
+                        <button data-testid={`delete-vendor-${v.vendor_id}`} onClick={() => onDelete(v.vendor_id)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   ADD VENDOR MODAL (with Search Saved Vendors autofill)
+   ═══════════════════════════════════════════════════ */
+function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
+  const nameRef = useRef(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    const handler = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onCancel]);
+
+  const filtered = savedVendors.filter(sv =>
+    sv.name.toLowerCase().includes(searchQuery.toLowerCase()) && sv.name !== vf.name
+  );
+
+  const selectSaved = (sv) => {
+    setVf(prev => ({
+      ...prev,
+      name: sv.name,
+      category: sv.category || prev.category,
+      contact_email: sv.contact_email || prev.contact_email,
+      contact_phone: sv.contact_phone || prev.contact_phone,
+      cost: sv.cost || prev.cost,
+    }));
+    setSearchOpen(false);
+    setSearchQuery('');
+    toast.success(`Autofilled from ${sv.name}`);
+  };
+
+  return (
+    <form onSubmit={onSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSubmit(e); } }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+        <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
+          <Users size={18} />
+        </div>
+        <div>
+          <h3 data-testid="add-vendor-modal-title" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.2 }}>Add Vendor</h3>
+          <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>New vendor or pick from your saved contacts</p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Saved vendor search */}
+        {savedVendors.length > 0 && (
+          <div>
+            <button type="button" data-testid="search-saved-vendors-btn"
+              onClick={() => setSearchOpen(!searchOpen)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '8px 12px',
+                borderRadius: 8, border: '1px dashed var(--accent)', background: 'var(--accent-soft)',
+                cursor: 'pointer', fontSize: 12, fontWeight: 500, color: 'var(--accent)', transition: 'all 0.15s'
+              }}>
+              <Search size={13} /> Search Saved Vendors ({savedVendors.length})
+              {searchOpen ? <ChevronUp size={12} style={{ marginLeft: 'auto' }} /> : <ChevronDown size={12} style={{ marginLeft: 'auto' }} />}
+            </button>
+            {searchOpen && (
+              <div style={{ marginTop: 6, border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', background: 'var(--surface)' }}>
+                <div style={{ padding: '6px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <input data-testid="saved-vendor-search-input" className="ec-input" placeholder="Type to filter..."
+                    value={searchQuery} onChange={e => setSearchQuery(e.target.value)} autoFocus
+                    style={{ fontSize: 12, padding: '5px 8px', border: 'none', background: 'transparent' }} />
+                </div>
+                <div style={{ maxHeight: 140, overflowY: 'auto' }}>
+                  {filtered.length === 0 ? (
+                    <p style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>No matches found</p>
+                  ) : filtered.map((sv, i) => (
+                    <button key={i} type="button" data-testid={`saved-vendor-option-${i}`}
+                      onClick={() => selectSaved(sv)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 12px',
+                        border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12,
+                        borderBottom: '1px solid var(--border-subtle)', color: 'var(--text)', textAlign: 'left'
+                      }}
+                      onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
+                      onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                      <div style={{ flex: 1 }}>
+                        <span style={{ fontWeight: 600 }}>{sv.name}</span>
+                        <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>{sv.category}</span>
+                      </div>
+                      {sv.contact_email && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{sv.contact_email}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Name */}
+        <div>
+          <label className="ec-label">Vendor Name</label>
+          <input ref={nameRef} data-testid="vendor-name-input" className="ec-input" value={vf.name}
+            onChange={e => setVf({ ...vf, name: e.target.value })} required placeholder="e.g. Grand Venue Co." />
+        </div>
+
+        {/* Category + Status */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FS l="Category" v={vf.category} s={v => setVf({...vf, category: v})} opts={VENDOR_CATS} tid="vendor-category-select" />
+          <FS l="Status" v={vf.status} s={v => setVf({...vf, status: v})} opts={VENDOR_STATUSES.map(s => s)} tid="vendor-status-select" />
+        </div>
+
+        {/* Cost */}
+        <div>
+          <label className="ec-label">Cost ($)</label>
+          <input data-testid="vendor-cost-input" className="ec-input" type="number" value={vf.cost}
+            onChange={e => setVf({ ...vf, cost: parseFloat(e.target.value) || 0 })} />
+          {vf.cost > 0 && (
+            <p style={{ fontSize: 10, color: 'var(--accent)', marginTop: 3, fontWeight: 500 }}>
+              This will auto-sync a ${vf.cost.toLocaleString()} line item to your Budget
+            </p>
+          )}
+        </div>
+
+        {/* Email + Phone */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FI l="Email" v={vf.contact_email} s={v => setVf({...vf, contact_email: v})} tid="vendor-email-input" />
+          <FI l="Phone" v={vf.contact_phone} s={v => setVf({...vf, contact_phone: v})} tid="vendor-phone-input" />
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Enter to add · Esc to cancel</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
+          <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary"><Plus size={14} /> Add Vendor</button>
+        </div>
+      </div>
+    </form>
   );
 }
 

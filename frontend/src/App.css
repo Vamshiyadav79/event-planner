@@ -99,3 +99,8 @@
 .ec-modal-glow { box-shadow: 0 0 0 1px var(--accent-soft), 0 8px 40px rgba(37, 99, 235, 0.12), 0 2px 16px rgba(0,0,0,0.08); }
 [data-theme="dark"] .ec-modal-glow { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 8px 40px rgba(59, 130, 246, 0.15), 0 2px 16px rgba(0,0,0,0.4); }
 
+/* Table row hover (Electric Blue) */
+.ec-table-hover tbody tr { transition: background 0.15s ease, box-shadow 0.15s ease; }
+.ec-table-hover tbody tr:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+[data-theme="dark"] .ec-table-hover tbody tr:hover { background: rgba(59, 130, 246, 0.08); }
+
