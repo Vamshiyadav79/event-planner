@@ -27,7 +27,7 @@ const TABS = [
 const STATUS_OPTIONS = ['planning', 'in_progress', 'completed', 'cancelled'];
 const RSVP_OPTIONS = ['pending', 'confirmed', 'declined', 'maybe'];
 const RSVP_COLORS = { pending: 'ec-badge-yellow', confirmed: 'ec-badge-green', declined: 'ec-badge-red', maybe: 'ec-badge-blue' };
-const MEAL_OPTIONS = ['', 'Beef', 'Chicken', 'Fish', 'Vegetarian', 'Vegan', 'Gluten-Free'];
+const MEAL_OPTIONS = ['Beef', 'Chicken', 'Fish', 'Vegetarian', 'Vegan', 'Gluten-Free', 'Halal', 'Kosher', 'Kids Meal'];
 const VENDOR_CATS = ['Venue', 'Catering', 'Photography', 'Music/DJ', 'Florist', 'Decor', 'Transportation', 'Security', 'AV Equipment', 'Other'];
 const VENDOR_STATUSES = ['inquiry', 'negotiating', 'contract_sent', 'booked', 'completed'];
 const VENDOR_STATUS_COLORS = {
@@ -400,7 +400,10 @@ export default function EventDetail() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <FS l="RSVP" v={gf.rsvp_status} s={v => setGf({...gf, rsvp_status: v})} opts={RSVP_OPTIONS} tid="guest-rsvp-select" />
-                <FS l="Meal" v={gf.meal_preference} s={v => setGf({...gf, meal_preference: v})} opts={MEAL_OPTIONS} tid="guest-meal-select" />
+                <div>
+                  <label className="ec-label">Meal</label>
+                  <MealCombo testId="guest-meal-select" value={gf.meal_preference} onChange={v => setGf({...gf, meal_preference: v})} className="ec-input" />
+                </div>
               </div>
               <FI l="Notes / Allergies" v={gf.notes} s={v => setGf({...gf, notes: v})} tid="guest-notes-input" />
               {/* Dependents */}
@@ -417,10 +420,9 @@ export default function EventDetail() {
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 28px', gap: 8, paddingLeft: 14, borderLeft: '2px solid var(--accent-soft)', marginBottom: 6 }}>
                     <input data-testid={`dependent-name-${i}`} className="ec-input" placeholder="Guest name" value={dep.name}
                       onChange={e => { const d = [...gf.dependents]; d[i] = {...d[i], name: e.target.value}; setGf({...gf, dependents: d}); }} />
-                    <select data-testid={`dependent-meal-${i}`} className="ec-input" value={dep.meal_preference || ''}
-                      onChange={e => { const d = [...gf.dependents]; d[i] = {...d[i], meal_preference: e.target.value}; setGf({...gf, dependents: d}); }}>
-                      {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
-                    </select>
+                    <MealCombo testId={`dependent-meal-${i}`} value={dep.meal_preference || ''}
+                      onChange={v => { const d = [...gf.dependents]; d[i] = {...d[i], meal_preference: v}; setGf({...gf, dependents: d}); }}
+                      className="ec-input" />
                     <button type="button" onClick={() => { const d = [...gf.dependents]; d.splice(i, 1); setGf({...gf, dependents: d}); }}
                       style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', padding: 0 }}><X size={14} /></button>
                   </div>
@@ -1219,12 +1221,11 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
                                   {g.phone || 'Add phone'}
                                 </span>
                                 {g.phone && (
-                                  <a data-testid={`msg-guest-${g.guest_id}`}
-                                    href={`https://wa.me/${g.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${g.name}, regarding ${event?.title || 'our event'}...`)}`}
-                                    target="_blank" rel="noopener noreferrer"
-                                    title="Send WhatsApp message" style={{ color: '#25D366', lineHeight: 1, flexShrink: 0 }}>
+                                  <button data-testid={`msg-guest-${g.guest_id}`}
+                                    onClick={() => window.open(`https://api.whatsapp.com/send?phone=${g.phone.replace(/\D/g, '')}&text=${encodeURIComponent(`Hi ${g.name}, regarding ${event?.title || 'our event'}...`)}`, '_blank')}
+                                    title="Send WhatsApp message" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#25D366', lineHeight: 1, flexShrink: 0 }}>
                                     <MessageCircle size={12} />
-                                  </a>
+                                  </button>
                                 )}
                               </div>
                             </>
@@ -1246,10 +1247,8 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
                       {/* Meal dropdown (auto-save) */}
                       <td>
                         {isEditing ? (
-                          <select data-testid={`meal-select-${g.guest_id}`} className="ec-inline-edit" defaultValue={g.meal_preference || ''}
-                            onChange={e => autoSave(g.guest_id, 'meal_preference', e.target.value)} style={{ fontSize: 12 }}>
-                            {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
-                          </select>
+                          <MealCombo testId={`meal-select-${g.guest_id}`} value={g.meal_preference || ''}
+                            onChange={v => autoSave(g.guest_id, 'meal_preference', v)} />
                         ) : (
                           <span style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => setEditingGuest(g.guest_id)}>
                             {g.meal_preference || '-'}
@@ -1307,10 +1306,8 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
                         </td>
                         <td colSpan={2} style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{idx + 1} of {g.name}</td>
                         <td>
-                          <select className="ec-inline-edit" defaultValue={dep.meal_preference || ''} style={{ fontSize: 11 }}
-                            onChange={e => updateDependent(g.guest_id, deps, idx, 'meal_preference', e.target.value)}>
-                            {MEAL_OPTIONS.map(m => <option key={m} value={m}>{m || 'Select meal'}</option>)}
-                          </select>
+                          <MealCombo value={dep.meal_preference || ''}
+                            onChange={v => updateDependent(g.guest_id, deps, idx, 'meal_preference', v)} />
                         </td>
                         <td></td>
                         <td>
@@ -1706,6 +1703,74 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
         </div>
       </div>
     </form>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   MEAL COMBO INPUT (preset options + custom typing)
+   ═══════════════════════════════════════════════════ */
+function MealCombo({ value, onChange, style, testId, className }) {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState('');
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const isCustom = value && !MEAL_OPTIONS.includes(value);
+
+  return (
+    <div ref={ref} style={{ position: 'relative', ...style }}>
+      <div data-testid={testId}
+        onClick={() => setOpen(!open)}
+        className={className || 'ec-inline-edit'}
+        style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 100, fontSize: 12, padding: '4px 8px' }}>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {value || 'Select meal'}
+        </span>
+        <ChevronDown size={10} style={{ flexShrink: 0, color: 'var(--text-muted)', transition: 'transform 0.15s', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </div>
+      {open && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: 4,
+          background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.12)', overflow: 'hidden', minWidth: 160
+        }}>
+          {/* Custom input */}
+          <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <input data-testid={testId ? `${testId}-custom` : undefined}
+              className="ec-input" placeholder="Type custom meal..."
+              value={custom} onChange={e => setCustom(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && custom.trim()) { onChange(custom.trim()); setCustom(''); setOpen(false); } }}
+              style={{ fontSize: 11, padding: '4px 8px', border: 'none', background: 'transparent', width: '100%' }} />
+          </div>
+          {/* Preset options */}
+          <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+            <button type="button" onClick={() => { onChange(''); setOpen(false); }}
+              style={{ display: 'block', width: '100%', padding: '6px 12px', border: 'none', background: !value ? 'var(--accent-soft)' : 'transparent', cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)', textAlign: 'left' }}>
+              No preference
+            </button>
+            {MEAL_OPTIONS.map(m => (
+              <button type="button" key={m} onClick={() => { onChange(m); setOpen(false); }}
+                style={{ display: 'block', width: '100%', padding: '6px 12px', border: 'none', background: value === m ? 'var(--accent-soft)' : 'transparent', cursor: 'pointer', fontSize: 12, textAlign: 'left', color: 'var(--text)', fontWeight: value === m ? 600 : 400 }}
+                onMouseEnter={e => { if (value !== m) e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                onMouseLeave={e => { if (value !== m) e.currentTarget.style.background = 'transparent'; }}>
+                {m}
+              </button>
+            ))}
+          </div>
+          {/* Show custom value if set and not in presets */}
+          {isCustom && (
+            <div style={{ padding: '4px 12px', borderTop: '1px solid var(--border-subtle)', background: 'var(--accent-soft)' }}>
+              <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 600 }}>Custom: {value}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
