@@ -5,7 +5,7 @@ import { useCurrency, CURRENCIES } from './CurrencyContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, Calendar, Users, DollarSign, LogOut, Plus, Search, Clock, MapPin, Trash2, Sun, Moon,
-  CheckSquare, Bell, X, Send, Bot, Crown, ChevronRight, Zap, Building2, PartyPopper, LayoutDashboard, Mail
+  CheckSquare, Bell, X, Crown, ChevronRight, Zap, Building2, PartyPopper, LayoutDashboard
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -40,32 +40,14 @@ export default function Dashboard() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [showAI, setShowAI] = useState(() => {
-    try { return sessionStorage.getItem('ec_ai_open') === 'true'; } catch { return false; }
-  });
   const [notifs, setNotifs] = useState([]);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [aiMessages, setAiMessages] = useState(() => {
-    try { const s = sessionStorage.getItem('ec_ai_msgs'); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
-  const [aiInput, setAiInput] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [selectedEventForAI, setSelectedEventForAI] = useState(() => {
-    try { return sessionStorage.getItem('ec_ai_event') || null; } catch { return null; }
-  });
-  const aiRef = useRef(null);
-
-  // Persist AI state to sessionStorage
-  useEffect(() => { try { sessionStorage.setItem('ec_ai_open', showAI); } catch {} }, [showAI]);
-  useEffect(() => { try { sessionStorage.setItem('ec_ai_msgs', JSON.stringify(aiMessages)); } catch {} }, [aiMessages]);
-  useEffect(() => { try { sessionStorage.setItem('ec_ai_event', selectedEventForAI || ''); } catch {} }, [selectedEventForAI]);
   const [form, setForm] = useState({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: 0, guest_count_estimate: 0 });
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
   const isPro = tier === 'professional';
 
   useEffect(() => { loadData(); }, []);
-  useEffect(() => { aiRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [aiMessages]);
 
   const loadData = async () => {
     try {
@@ -85,21 +67,6 @@ export default function Dashboard() {
     e.stopPropagation();
     if (!window.confirm('Delete this event?')) return;
     try { await api.del(`/api/events/${id}`); toast.success('Deleted'); loadData(); } catch (err) { toast.error(err.message); }
-  };
-
-  const sendAI = async (overrideMsg) => {
-    const msg = (overrideMsg || aiInput).trim();
-    if (!msg || aiLoading) return;
-    setAiInput('');
-    setAiMessages(p => [...p, { role: 'user', text: msg }]); setAiLoading(true);
-    try {
-      const payload = { message: msg };
-      if (selectedEventForAI) payload.event_id = selectedEventForAI;
-      const r = await api.post('/api/ai/chat', payload);
-      setAiMessages(p => [...p, { role: 'ai', text: r.response }]);
-    }
-    catch (err) { setAiMessages(p => [...p, { role: 'ai', text: `Error: ${err.message}` }]); }
-    finally { setAiLoading(false); }
   };
 
   const filtered = events.filter(ev => {
@@ -122,13 +89,6 @@ export default function Dashboard() {
           {isPro && <span className="ec-badge ec-badge-blue" style={{ fontSize: 10 }}><Crown size={10} /> Pro</span>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button data-testid="ai-toggle-btn" onClick={() => {
-            if (!isPro) { toast.error('AI Assistant is a Pro feature. Upgrade to unlock!'); return; }
-            setShowAI(!showAI);
-          }} className="ec-btn ec-btn-ghost" title="AI Assistant" style={{ position: 'relative' }}>
-            <Bot size={16} />
-            {!isPro && <span style={{ position: 'absolute', top: -2, right: -2, fontSize: 7, fontWeight: 800, background: '#3B82F6', color: 'white', borderRadius: 4, padding: '1px 3px', lineHeight: 1 }}>PRO</span>}
-          </button>
           <div style={{ position: 'relative' }}>
             <button data-testid="notif-btn" onClick={() => { setShowNotifs(!showNotifs); if (!showNotifs && notifs.length) api.put('/api/notifications/read', {}).then(() => setNotifs([])); }} className="ec-btn ec-btn-ghost">
               <Bell size={16} />
@@ -322,124 +282,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* AI Panel — Glassmorphism Upgrade */}
-      <AnimatePresence>
-        {showAI && (
-          <motion.div initial={{ x: 400 }} animate={{ x: 0 }} exit={{ x: 400 }} transition={{ type: 'spring', damping: 25 }} className="ec-ai-panel" data-testid="ai-panel"
-            style={{ display: 'flex', flexDirection: 'column', backdropFilter: 'blur(20px)' }}>
-            {/* Header */}
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{ width: 28, height: 28, borderRadius: 8, background: '#3B82F618', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Bot size={15} color="#3B82F6" />
-                </div>
-                <div>
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>Event Assistant</span>
-                  <span className="ec-badge ec-badge-blue" style={{ fontSize: 8, marginLeft: 6 }}>AI</span>
-                </div>
-              </div>
-              <button data-testid="close-ai-btn" onClick={() => setShowAI(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={16} /></button>
-            </div>
-
-            {/* Event Selector */}
-            {events.length > 0 && (
-              <div style={{ padding: '8px 18px', borderBottom: '1px solid var(--border-subtle)' }}>
-                <select data-testid="ai-event-selector" value={selectedEventForAI || ''} onChange={e => { setSelectedEventForAI(e.target.value || null); setAiMessages([]); }}
-                  style={{
-                    width: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8,
-                    color: 'var(--text)', fontSize: 11, padding: '6px 10px', cursor: 'pointer', fontWeight: 600
-                  }}>
-                  <option value="">General (no event context)</option>
-                  {events.map(ev => <option key={ev.event_id} value={ev.event_id}>{ev.title}</option>)}
-                </select>
-              </div>
-            )}
-
-            {/* Messages */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: 18 }}>
-              {aiMessages.length === 0 && (
-                <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)' }}>
-                  <div style={{
-                    width: 48, height: 48, borderRadius: 14, background: '#3B82F610',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px'
-                  }}>
-                    <Bot size={24} color="#3B82F6" style={{ opacity: 0.5 }} />
-                  </div>
-                  <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                    {selectedEventForAI ? 'Ask about this event' : 'Select an event for context'}
-                  </p>
-                  <p style={{ fontSize: 11, marginBottom: 16, color: 'var(--text-muted)' }}>
-                    I have full access to your budget, guests, vendors & tasks.
-                  </p>
-                  {/* Quick Suggestions */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {[
-                      { text: 'How is my budget?', icon: <DollarSign size={12} /> },
-                      { text: 'Show my next tasks', icon: <CheckSquare size={12} /> },
-                      { text: 'Draft a vendor follow-up email', icon: <Mail size={12} /> },
-                      { text: 'Guest RSVP summary', icon: <Users size={12} /> },
-                    ].map(q => (
-                      <button key={q.text} data-testid={`ai-quick-${q.text.replace(/\s+/g, '-').toLowerCase()}`}
-                        onClick={() => sendAI(q.text)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 14px',
-                          borderRadius: 10, border: '1px solid var(--border)', background: 'transparent',
-                          cursor: 'pointer', fontSize: 12, fontWeight: 500, color: 'var(--text)', textAlign: 'left',
-                          transition: 'all 0.15s'
-                        }}
-                        onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent-soft)'; e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text)'; }}>
-                        <span style={{ color: '#3B82F6', flexShrink: 0 }}>{q.icon}</span>
-                        {q.text}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {aiMessages.map((m, i) => (
-                <div key={i} data-testid={`ai-msg-${i}`} style={{ marginBottom: 14, display: 'flex', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
-                  {m.role === 'ai' && (
-                    <div style={{ width: 24, height: 24, borderRadius: 7, background: '#3B82F615', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginRight: 8, marginTop: 2 }}>
-                      <Bot size={12} color="#3B82F6" />
-                    </div>
-                  )}
-                  <div style={{
-                    maxWidth: '82%', padding: '10px 14px', fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap',
-                    borderRadius: m.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                    background: m.role === 'user' ? 'linear-gradient(135deg, #3B82F6, #2563EB)' : 'var(--surface)',
-                    color: m.role === 'user' ? 'white' : 'var(--text)',
-                    border: m.role === 'ai' ? '1px solid var(--border)' : 'none',
-                    backdropFilter: m.role === 'ai' ? 'blur(12px)' : 'none',
-                    boxShadow: m.role === 'user' ? '0 2px 8px rgba(59,130,246,0.3)' : '0 1px 4px rgba(0,0,0,0.1)',
-                  }}>{m.text}</div>
-                </div>
-              ))}
-              {aiLoading && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' }}>
-                  <div style={{ width: 24, height: 24, borderRadius: 7, background: '#3B82F615', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Bot size={12} color="#3B82F6" />
-                  </div>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    {[0, 1, 2].map(d => (
-                      <div key={d} style={{
-                        width: 6, height: 6, borderRadius: '50%', background: '#3B82F6',
-                        animation: `pulse 1.2s ease-in-out ${d * 0.2}s infinite`
-                      }} />
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div ref={aiRef} />
-            </div>
-
-            {/* Input */}
-            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'flex', gap: 8 }}>
-              <input data-testid="ai-input" className="ec-input" placeholder={selectedEventForAI ? "Ask about your event..." : "Ask about event planning..."} value={aiInput} onChange={e => setAiInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendAI()} style={{ fontSize: 13 }} />
-              <button data-testid="ai-send-btn" onClick={() => sendAI()} className="ec-btn ec-btn-primary" disabled={aiLoading} style={{ padding: '8px 12px' }}><Send size={14} /></button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import Pricing from './components/Pricing';
 import ClientPortal from './components/ClientPortal';
 import UpgradeScreen from './components/UpgradeScreen';
 import { CurrencyProvider } from './components/CurrencyContext';
+import AIAssistant from './components/AIAssistant';
 import './App.css';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -105,6 +106,7 @@ function App() {
             <Route path="/dashboard" element={user ? (trialExpired ? <Navigate to="/upgrade" /> : <Dashboard />) : <Navigate to="/auth" />} />
             <Route path="/event/:eventId/*" element={user ? (trialExpired ? <Navigate to="/upgrade" /> : <EventDetail />) : <Navigate to="/auth" />} />
           </Routes>
+          {user && !trialExpired && <AIAssistant />}
         </Router>
         </CurrencyProvider>
       </AuthContext.Provider>
