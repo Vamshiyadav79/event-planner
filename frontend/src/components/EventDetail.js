@@ -5,6 +5,7 @@ import { api, useAuth } from '../App';
 import { useCurrency, CURRENCIES } from './CurrencyContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import PortalTab from './PortalTab';
+import NudgeTab from './NudgeTab';
 import {
   ArrowLeft, LayoutDashboard, Users, DollarSign, CheckSquare,
   Armchair, Plus, Trash2, Edit3, Save, X, Clock, MapPin,
@@ -77,10 +78,6 @@ export default function EventDetail() {
   const loadSavedVendors = async () => {
     try { const sv = await api.get('/api/vendors/saved'); setSavedVendors(sv); } catch {}
   };
-  const [nudgeType, setNudgeType] = useState('rsvp_reminder');
-  const [nudgeMsg, setNudgeMsg] = useState('');
-  const [nudgeLoading, setNudgeLoading] = useState(false);
-
   // Inline editing states
   const [editingGuest, setEditingGuest] = useState(null);
   const [editingBudget, setEditingBudget] = useState(null);
@@ -242,15 +239,6 @@ export default function EventDetail() {
     navigator.clipboard.writeText(url); toast.success('Link copied!');
   };
 
-  const sendNudge = async () => {
-    setNudgeLoading(true);
-    try {
-      const res = await api.post(`/api/events/${eventId}/nudge`, { event_id: eventId, nudge_type: nudgeType, message: nudgeMsg });
-      toast.success(`Nudge sent to ${res.sent_to} recipients!`); setNudgeMsg('');
-    } catch (e) { toast.error(e.message); }
-    finally { setNudgeLoading(false); }
-  };
-
   if (loading || !event) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}><div className="ec-loader" /></div>;
 
   const tE = budget.reduce((s, b) => s + (b.estimated_cost || 0), 0);
@@ -392,9 +380,7 @@ export default function EventDetail() {
 
           {/* ── SMART NUDGE ── */}
           {tab === 'nudge' && isPro && (
-            <NudgeTab nudgeType={nudgeType} setNudgeType={setNudgeType} nudgeMsg={nudgeMsg}
-              setNudgeMsg={setNudgeMsg} nudgeLoading={nudgeLoading} sendNudge={sendNudge}
-              guests={guests} vendors={vendors} />
+            <NudgeTab eventId={eventId} guests={guests} vendors={vendors} event={event} />
           )}
         </motion.div>
       </div>
@@ -2318,39 +2304,6 @@ function SeatingTab({ seating, guests, unassignedGuests, editingTable, setEditin
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════
-   SMART NUDGE TAB
-   ═══════════════════════════════════════════════════ */
-function NudgeTab({ nudgeType, setNudgeType, nudgeMsg, setNudgeMsg, nudgeLoading, sendNudge, guests, vendors }) {
-  return (
-    <div>
-      <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Smart-Nudge <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
-      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Send automated reminders via in-app notifications + email.</p>
-      <div className="ec-glass" style={{ padding: 18, borderRadius: 14 }}>
-        <div style={{ marginBottom: 14 }}>
-          <label className="ec-label">Nudge Type</label>
-          <select data-testid="nudge-type-select" className="ec-input" value={nudgeType} onChange={e => setNudgeType(e.target.value)}>
-            <option value="rsvp_reminder">RSVP Reminder (to pending guests with emails)</option>
-            <option value="vendor_contract">Vendor Contract Reminder (to pending vendors)</option>
-          </select>
-        </div>
-        <div style={{ marginBottom: 14 }}>
-          <label className="ec-label">Custom Message (optional)</label>
-          <textarea data-testid="nudge-message-input" className="ec-input" rows={3} value={nudgeMsg} onChange={e => setNudgeMsg(e.target.value)} placeholder="Leave blank to use default reminder template..." style={{ resize: 'vertical' }} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {nudgeType === 'rsvp_reminder' ? `${guests.filter(g => g.rsvp_status === 'pending' && g.email).length} pending guests with email` : `${vendors.filter(v => v.status === 'pending' && v.contact_email).length} pending vendors with email`}
-          </p>
-          <button data-testid="send-nudge-btn" onClick={sendNudge} className="ec-btn ec-btn-primary" disabled={nudgeLoading}>
-            {nudgeLoading ? 'Sending...' : <><Send size={14} /> Send Nudge</>}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

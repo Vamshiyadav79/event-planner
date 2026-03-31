@@ -156,6 +156,11 @@ class NudgeCreate(BaseModel):
     nudge_type: str  # rsvp_reminder, vendor_contract
     target_ids: List[str] = []
     message: str = ""
+    recurrence: str = "once"  # once, every_3_days, weekly_until_response
+
+class NudgeMessageRequest(BaseModel):
+    event_id: str
+    nudge_type: str
 
 # ── Auth Helpers ──────────────────────────────────────────
 
@@ -937,7 +942,7 @@ async def send_nudge(event_id: str, data: NudgeCreate, background_tasks: Backgro
         for g in guests:
             msg = data.message or f"Hi {g['name']}, you're invited to {event['title']}! Please RSVP at your earliest convenience."
             background_tasks.add_task(send_nudge_email, g["email"], f"RSVP Reminder: {event['title']}", msg, planner.get("name", ""))
-            results.append({"guest_id": g["guest_id"], "name": g["name"], "email": g["email"]})
+            results.append({"id": g["guest_id"], "name": g["name"], "email": g["email"], "status": "sent"})
     elif data.nudge_type == "vendor_contract":
         vendors = list(db.vendors.find({"event_id": event_id, "status": "pending", "contact_email": {"$ne": ""}}, {"_id": 0}))
         if data.target_ids:
@@ -945,7 +950,7 @@ async def send_nudge(event_id: str, data: NudgeCreate, background_tasks: Backgro
         for v in vendors:
             msg = data.message or f"Hi {v['name']}, this is a reminder regarding your contract for {event['title']}. Please confirm your availability."
             background_tasks.add_task(send_nudge_email, v["contact_email"], f"Contract Reminder: {event['title']}", msg, planner.get("name", ""))
-            results.append({"vendor_id": v["vendor_id"], "name": v["name"], "email": v["contact_email"]})
+            results.append({"id": v["vendor_id"], "name": v["name"], "email": v["contact_email"], "status": "sent"})
     # In-app notification
     for target in results:
         db.notifications.insert_one({
@@ -953,12 +958,74 @@ async def send_nudge(event_id: str, data: NudgeCreate, background_tasks: Backgro
             "type": data.nudge_type, "message": f"Nudge sent to {target['name']}", "read": False,
             "created_at": datetime.now(timezone.utc).isoformat()
         })
-    db.nudges.insert_one({
+    now_iso = datetime.now(timezone.utc).isoformat()
+    nudge_doc = {
         "nudge_id": nudge_id, "event_id": event_id, "user_id": user["user_id"],
-        "nudge_type": data.nudge_type, "targets": results,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    })
+        "nudge_type": data.nudge_type, "targets": results, "message": data.message,
+        "recurrence": data.recurrence, "active": data.recurrence != "once",
+        "created_at": now_iso, "last_sent_at": now_iso,
+    }
+    db.nudges.insert_one(nudge_doc)
+    nudge_doc.pop("_id", None)
     return {"nudge_id": nudge_id, "sent_to": len(results), "targets": results}
+
+@app.get("/api/events/{event_id}/nudges")
+def get_nudge_history(event_id: str, user=Depends(get_user_from_header)):
+    nudges = list(db.nudges.find({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0}).sort("created_at", -1).limit(50))
+    return nudges
+
+@app.delete("/api/nudge/{nudge_id}")
+def cancel_nudge(nudge_id: str, user=Depends(get_user_from_header)):
+    result = db.nudges.update_one({"nudge_id": nudge_id, "user_id": user["user_id"]}, {"$set": {"active": False}})
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Nudge not found")
+    return {"message": "Recurring nudge cancelled"}
+
+@app.post("/api/events/{event_id}/nudge/generate-message")
+async def generate_nudge_message(event_id: str, data: NudgeMessageRequest, user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "nudges")
+    event = db.events.find_one({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    planner = db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "name": 1})
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        pending_count = 0
+        if data.nudge_type == "rsvp_reminder":
+            pending_count = db.guests.count_documents({"event_id": event_id, "rsvp_status": "pending", "email": {"$ne": ""}})
+        else:
+            pending_count = db.vendors.count_documents({"event_id": event_id, "status": "pending", "contact_email": {"$ne": ""}})
+        prompt = f"""Write a professional, warm, and context-aware nudge message for an event.
+
+Event Details:
+- Title: {event.get('title')}
+- Type: {event.get('event_type')}
+- Date: {event.get('date')}
+- Location: {event.get('location', 'TBA')}
+- Planner: {planner.get('name', 'The Event Planner')}
+
+Nudge Type: {'RSVP Reminder' if data.nudge_type == 'rsvp_reminder' else 'Vendor Contract Reminder'}
+Pending Recipients: {pending_count}
+
+RULES:
+1. Keep it to 2-3 sentences max.
+2. Include the event date to create urgency.
+3. Be polite and professional.
+4. Use the recipient's first name placeholder: {{name}}.
+5. Do NOT include subject lines, greetings like 'Dear', or sign-offs.
+6. Make it feel personal, not like a mass email.
+7. Return ONLY the message text, nothing else."""
+
+        session_id = f"nudge_gen_{user['user_id']}_{uuid.uuid4().hex[:8]}"
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=session_id,
+            system_message="You are a professional copywriter specializing in event communications."
+        ).with_model("gemini", "gemini-3-flash-preview")
+        response = await chat.send_message(UserMessage(text=prompt))
+        return {"message": response.strip()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 def send_nudge_email(to_email: str, subject: str, message: str, planner_name: str):
     try:
