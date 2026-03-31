@@ -155,7 +155,7 @@ export default function EventDetail() {
   };
   const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
   const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, { ...gf, plus_one: gf.dependents.length > 0 }); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' }); load(); toast.success('Guest added'); };
-  const addTask = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/tasks`, tf); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '', ai_reminder: false }); load(); toast.success('Task added'); };
+  const addTask = async (data) => { await api.post(`/api/events/${eventId}/tasks`, data); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '', ai_reminder: false }); load(); toast.success('Task added'); };
   const addTable = async e => {
     e.preventDefault();
     const qty = Math.max(1, Math.min(sf.quantity || 1, 50));
@@ -1349,6 +1349,7 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
    ═══════════════════════════════════════════════════ */
 function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete }) {
   const [editingTask, setEditingTask] = useState(null);
+  const [filterDate, setFilterDate] = useState(null);
   const now = new Date();
   const pct = tasks.length > 0 ? Math.round((cT / tasks.length) * 100) : 0;
 
@@ -1358,6 +1359,11 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
     const p = { urgent: 0, high: 1, medium: 2, low: 3 };
     return (p[a.priority] || 2) - (p[b.priority] || 2);
   });
+
+  // Filter by selected calendar date
+  const displayedTasks = filterDate
+    ? sorted.filter(t => t.due_date && t.due_date.split('T')[0] === filterDate)
+    : sorted;
 
   const priorityConfig = {
     urgent: { color: 'var(--error)', bg: '#ef444420', label: 'Urgent' },
@@ -1372,24 +1378,43 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
     patchTask(taskId, { priority: next });
   };
 
-  // Focus tasks: due in next 48 hours
+  // Focus tasks: due in next 48 hours (urgent/high priority first)
   const focusTasks = tasks.filter(t => {
     if (t.status === 'completed' || !t.due_date) return false;
     const due = new Date(t.due_date);
     const hoursLeft = (due - now) / 3600000;
     return hoursLeft > -24 && hoursLeft < 48;
-  }).sort((a, b) => new Date(a.due_date) - new Date(b.due_date)).slice(0, 3);
+  }).sort((a, b) => {
+    const p = { urgent: 0, high: 1, medium: 2, low: 3 };
+    const pDiff = (p[a.priority] || 2) - (p[b.priority] || 2);
+    if (pDiff !== 0) return pDiff;
+    return new Date(a.due_date) - new Date(b.due_date);
+  }).slice(0, 3);
 
   // Donut: completed vs pending
   const todoCount = tasks.length - cT;
 
-  // Calendar: dates with tasks
-  const taskDates = new Set(tasks.filter(t => t.due_date).map(t => t.due_date.split('T')[0]));
+  // Calendar: build a map of dates -> task priorities for colored dots
+  const taskDateMap = {};
+  tasks.filter(t => t.due_date).forEach(t => {
+    const ds = t.due_date.split('T')[0];
+    if (!taskDateMap[ds]) taskDateMap[ds] = [];
+    taskDateMap[ds].push(t.priority || 'medium');
+  });
+  const taskDates = new Set(Object.keys(taskDateMap));
   const calMonth = event?.date ? new Date(event.date) : now;
   const calYear = calMonth.getFullYear();
   const calMo = calMonth.getMonth();
   const daysInMonth = new Date(calYear, calMo + 1, 0).getDate();
   const firstDay = new Date(calYear, calMo, 1).getDay();
+
+  // Priority dot colors
+  const dotColor = { urgent: 'var(--error)', high: '#f59e0b', medium: 'var(--accent)', low: 'var(--text-muted)' };
+  const getTopPriority = (priorities) => {
+    const order = ['urgent', 'high', 'medium', 'low'];
+    for (const p of order) { if (priorities.includes(p)) return p; }
+    return 'medium';
+  };
 
   return (
     <div>
@@ -1415,15 +1440,45 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
         {/* LEFT: Task List */}
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <h2 style={{ fontSize: 15, fontWeight: 700 }}>Tasks</h2>
-            <button data-testid="add-task-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Task</button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h2 style={{ fontSize: 15, fontWeight: 700 }}>Tasks</h2>
+              {filterDate && (
+                <span data-testid="filter-date-label" style={{
+                  fontSize: 11, fontWeight: 600, color: 'var(--accent)', background: 'var(--accent-soft)',
+                  padding: '3px 10px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 4
+                }}>
+                  <CalendarDays size={10} />
+                  {new Date(filterDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              {filterDate && (
+                <button data-testid="reset-filter-btn" onClick={() => setFilterDate(null)}
+                  className="ec-btn ec-btn-secondary" style={{ fontSize: 11, padding: '5px 12px' }}>
+                  <X size={12} /> Show All
+                </button>
+              )}
+              <button data-testid="add-task-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Task</button>
+            </div>
           </div>
 
-          {tasks.length === 0 ? (
-            <EmptyState icon={<CheckSquare size={32} />} title="No tasks yet" desc="Add tasks to build your event timeline." />
+          {displayedTasks.length === 0 ? (
+            filterDate ? (
+              <div className="ec-glass" style={{ padding: 32, textAlign: 'center', borderRadius: 14 }}>
+                <CalendarDays size={28} style={{ color: 'var(--text-muted)', margin: '0 auto 10px' }} />
+                <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>No tasks on this date</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>Select another date or show all tasks</p>
+                <button onClick={() => setFilterDate(null)} className="ec-btn ec-btn-secondary" style={{ fontSize: 11 }}>
+                  Show All Tasks
+                </button>
+              </div>
+            ) : (
+              <EmptyState icon={<CheckSquare size={32} />} title="No tasks yet" desc="Add tasks to build your event timeline." />
+            )
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {sorted.map(t => {
+              {displayedTasks.map(t => {
                 const isEditing = editingTask === t.task_id;
                 const pc = priorityConfig[t.priority] || priorityConfig.medium;
                 const due = t.due_date ? new Date(t.due_date) : null;
@@ -1487,11 +1542,17 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
                             </span>
                           ) : null}
 
-                          {/* Assigned To badge */}
+                          {/* Assigned To badge - with truncation */}
                           {t.assigned_to && (
                             <span data-testid={`task-assigned-${t.task_id}`}
-                              style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, background: 'var(--surface-hover)', borderRadius: 6, padding: '2px 8px', fontWeight: 500 }}>
-                              <Users size={10} color="var(--accent)" /> {t.assigned_to}
+                              title={t.assigned_to}
+                              style={{
+                                fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4,
+                                background: 'var(--surface-hover)', borderRadius: 6, padding: '2px 8px', fontWeight: 500,
+                                maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                              }}>
+                              <Users size={10} color="var(--accent)" style={{ flexShrink: 0 }} />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.assigned_to}</span>
                             </span>
                           )}
 
@@ -1534,15 +1595,25 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
           )}
         </div>
 
-        {/* RIGHT: Planning Insights Sidebar */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Mini Calendar */}
-          <div className="ec-glass" style={{ borderRadius: 16, padding: 16 }}>
+        {/* RIGHT: Planning Insights Sidebar - Unified Glassmorphism Container */}
+        <div className="ec-glass" data-testid="sidebar-container" style={{ borderRadius: 18, padding: 0, overflow: 'hidden' }}>
+          {/* Mini Calendar - Interactive */}
+          <div style={{ padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
               <CalendarDays size={14} color="var(--accent)" />
               <h3 style={{ fontSize: 13, fontWeight: 700 }}>
                 {new Date(calYear, calMo).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               </h3>
+              {filterDate && (
+                <button data-testid="cal-reset-btn" onClick={() => setFilterDate(null)}
+                  title="Clear date filter"
+                  style={{
+                    marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer',
+                    color: 'var(--accent)', fontSize: 10, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3
+                  }}>
+                  <X size={10} /> Reset
+                </button>
+              )}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center' }}>
               {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
@@ -1554,20 +1625,50 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
                 const dateStr = `${calYear}-${String(calMo + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                 const hasTask = taskDates.has(dateStr);
                 const isToday = now.getFullYear() === calYear && now.getMonth() === calMo && now.getDate() === day;
+                const isSelected = filterDate === dateStr;
+                const priorities = taskDateMap[dateStr] || [];
+                const topPriority = hasTask ? getTopPriority(priorities) : null;
                 return (
-                  <span key={day} style={{
-                    fontSize: 11, padding: '4px 0', borderRadius: 6, fontWeight: hasTask || isToday ? 700 : 400,
-                    background: isToday ? 'var(--accent)' : hasTask ? 'var(--accent-soft)' : 'transparent',
-                    color: isToday ? 'white' : hasTask ? 'var(--accent)' : 'var(--text)',
-                  }}>{day}</span>
+                  <button key={day} data-testid={`cal-day-${day}`}
+                    onClick={() => hasTask ? setFilterDate(isSelected ? null : dateStr) : null}
+                    style={{
+                      fontSize: 11, padding: '4px 0', borderRadius: 6, fontWeight: hasTask || isToday ? 700 : 400,
+                      background: isSelected ? 'var(--accent)' : isToday ? 'var(--accent)' : 'transparent',
+                      color: isSelected || isToday ? 'white' : hasTask ? 'var(--accent)' : 'var(--text)',
+                      border: isSelected && !isToday ? '1.5px solid var(--accent)' : 'none',
+                      cursor: hasTask ? 'pointer' : 'default',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
+                      transition: 'all 0.15s', position: 'relative',
+                      boxShadow: isSelected ? '0 0 8px rgba(59,130,246,0.4)' : 'none',
+                    }}>
+                    <span>{day}</span>
+                    {hasTask && (
+                      <div style={{ display: 'flex', gap: 2, justifyContent: 'center' }}>
+                        {priorities.length <= 3 ? priorities.slice(0, 3).map((pr, idx) => (
+                          <span key={idx} style={{
+                            width: 4, height: 4, borderRadius: '50%',
+                            background: isSelected || isToday ? 'rgba(255,255,255,0.8)' : (dotColor[pr] || 'var(--accent)')
+                          }} />
+                        )) : (
+                          <>
+                            <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected || isToday ? 'rgba(255,255,255,0.8)' : (dotColor[topPriority] || 'var(--accent)') }} />
+                            <span style={{ fontSize: 7, color: isSelected || isToday ? 'rgba(255,255,255,0.8)' : 'var(--text-muted)', lineHeight: 1 }}>+{priorities.length - 1}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </button>
                 );
               })}
             </div>
           </div>
 
+          {/* Separator */}
+          <div style={{ height: 1, background: 'var(--border-subtle)', margin: '0 16px' }} />
+
           {/* Task Status Donut */}
           {tasks.length > 0 && (
-            <div className="ec-glass" style={{ borderRadius: 16, padding: 16 }}>
+            <div style={{ padding: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
                 <Target size={14} color="var(--accent)" />
                 <h3 style={{ fontSize: 13, fontWeight: 700 }}>Task Status</h3>
@@ -1604,8 +1705,11 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
             </div>
           )}
 
+          {/* Separator */}
+          {tasks.length > 0 && <div style={{ height: 1, background: 'var(--border-subtle)', margin: '0 16px' }} />}
+
           {/* Focus Mode */}
-          <div className="ec-glass" style={{ borderRadius: 16, padding: 16 }}>
+          <div style={{ padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
               <Zap size={14} color="#f59e0b" />
               <h3 style={{ fontSize: 13, fontWeight: 700 }}>Focus Mode</h3>
@@ -1626,7 +1730,12 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
                       {hoursLeft < 1 ? 'Due now' : `${hoursLeft}h left`}
                     </p>
                   </div>
-                  {t.assigned_to && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.assigned_to}</span>}
+                  {t.assigned_to && (
+                    <span title={t.assigned_to} style={{
+                      fontSize: 10, color: 'var(--text-muted)', maxWidth: 80,
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                    }}>{t.assigned_to}</span>
+                  )}
                 </div>
               );
             })}
@@ -1642,16 +1751,26 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
    ═══════════════════════════════════════════════════ */
 function AddTaskModal({ tf, setTf, onSubmit, onCancel }) {
   const titleRef = useRef(null);
+  const [local, setLocal] = useState({ ...tf });
+  const hasFocused = useRef(false);
 
   useEffect(() => {
-    titleRef.current?.focus();
+    if (!hasFocused.current) { titleRef.current?.focus(); hasFocused.current = true; }
+  }, []);
+
+  useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onCancel(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [onCancel]);
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit(local);
+  };
+
   return (
-    <form onSubmit={onSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); onSubmit(e); } }}>
+    <form onSubmit={handleSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); handleSubmit(e); } }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
           <CheckSquare size={18} />
@@ -1665,24 +1784,24 @@ function AddTaskModal({ tf, setTf, onSubmit, onCancel }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div>
           <label className="ec-label">Title</label>
-          <input ref={titleRef} data-testid="task-title-input" className="ec-input" value={tf.title}
-            onChange={e => setTf({...tf, title: e.target.value})} required placeholder="e.g. Finalize seating chart" />
+          <input ref={titleRef} data-testid="task-title-input" className="ec-input" value={local.title}
+            onChange={e => setLocal({...local, title: e.target.value})} required placeholder="e.g. Finalize seating chart" />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <label className="ec-label">Due Date</label>
-            <input data-testid="task-due-date-input" className="ec-input" type="date" value={tf.due_date}
-              onChange={e => setTf({...tf, due_date: e.target.value})} />
+            <input data-testid="task-due-date-input" className="ec-input" type="date" value={local.due_date}
+              onChange={e => setLocal({...local, due_date: e.target.value})} />
           </div>
           <div>
             <label className="ec-label">Priority</label>
             <div style={{ display: 'flex', gap: 4 }}>
               {PRIORITY_OPTIONS.map(p => {
-                const active = tf.priority === p;
+                const active = local.priority === p;
                 const colors = { urgent: 'var(--error)', high: '#f59e0b', medium: 'var(--accent)', low: 'var(--text-muted)' };
                 return (
                   <button key={p} type="button" data-testid={`priority-btn-${p}`}
-                    onClick={() => setTf({...tf, priority: p})}
+                    onClick={() => setLocal({...local, priority: p})}
                     style={{
                       flex: 1, padding: '6px 0', borderRadius: 8, fontSize: 10, fontWeight: 600, cursor: 'pointer',
                       textTransform: 'capitalize', border: `1.5px solid ${active ? colors[p] : 'var(--border)'}`,
@@ -1696,32 +1815,32 @@ function AddTaskModal({ tf, setTf, onSubmit, onCancel }) {
         </div>
         <div>
           <label className="ec-label">Assigned To</label>
-          <input data-testid="task-assigned-input" className="ec-input" value={tf.assigned_to}
-            onChange={e => setTf({...tf, assigned_to: e.target.value})} placeholder="e.g. Vamshi" />
+          <input data-testid="task-assigned-input" className="ec-input" value={local.assigned_to}
+            onChange={e => setLocal({...local, assigned_to: e.target.value})} placeholder="e.g. Vamshi" />
         </div>
 
         {/* AI Reminder Toggle */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-subtle)',
-          background: tf.ai_reminder ? '#8b5cf615' : 'transparent', transition: 'all 0.15s'
+          background: local.ai_reminder ? '#8b5cf615' : 'transparent', transition: 'all 0.15s'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bell size={14} color={tf.ai_reminder ? '#8b5cf6' : 'var(--text-muted)'} />
+            <Bell size={14} color={local.ai_reminder ? '#8b5cf6' : 'var(--text-muted)'} />
             <div>
               <p style={{ fontSize: 12, fontWeight: 600 }}>AI Reminder</p>
               <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>Email reminder 24h before deadline</p>
             </div>
           </div>
           <button type="button" data-testid="ai-reminder-toggle"
-            onClick={() => setTf({...tf, ai_reminder: !tf.ai_reminder})}
+            onClick={() => setLocal({...local, ai_reminder: !local.ai_reminder})}
             style={{
               width: 40, height: 22, borderRadius: 11, border: 'none', cursor: 'pointer', position: 'relative',
-              background: tf.ai_reminder ? '#8b5cf6' : 'var(--border)', transition: 'background 0.2s'
+              background: local.ai_reminder ? '#8b5cf6' : 'var(--border)', transition: 'background 0.2s'
             }}>
             <div style={{
               width: 16, height: 16, borderRadius: '50%', background: 'white', position: 'absolute', top: 3,
-              left: tf.ai_reminder ? 21 : 3, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+              left: local.ai_reminder ? 21 : 3, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
             }} />
           </button>
         </div>
