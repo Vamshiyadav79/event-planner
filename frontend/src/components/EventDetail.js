@@ -55,7 +55,7 @@ export default function EventDetail() {
   const { eventId } = useParams();
   const nav = useNavigate();
   const { user } = useAuth();
-  const { fmt, getSymbol, currency } = useCurrency();
+  const { fmt: globalFmt, getSymbol, currency } = useCurrency();
   const [event, setEvent] = useState(null);
   const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(true);
@@ -93,6 +93,9 @@ export default function EventDetail() {
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
   const isPro = tier === 'professional';
+
+  // Per-event currency formatter
+  const fmt = useCallback((amount) => globalFmt(amount, event?.event_currency), [globalFmt, event?.event_currency]);
 
   const load = useCallback(async () => {
     try {
@@ -290,6 +293,20 @@ export default function EventDetail() {
                 <div><label className="ec-label">Status</label><select className="ec-input" value={ef.status || 'planning'} onChange={e => setEf({...ef, status: e.target.value})}>{STATUS_OPTIONS.map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></div>
                 <div><label className="ec-label">Date</label><input className="ec-input" type="date" value={ef.date || ''} onChange={e => setEf({...ef, date: e.target.value})} /></div>
                 <div><label className="ec-label">Location</label><input className="ec-input" value={ef.location || ''} onChange={e => setEf({...ef, location: e.target.value})} /></div>
+                <div>
+                  <label className="ec-label">Total Budget</label>
+                  <div style={{ display: 'flex', gap: 0 }}>
+                    <select className="ec-input" value={ef.event_currency || 'USD'}
+                      onChange={e => setEf({...ef, event_currency: e.target.value})}
+                      style={{ borderRadius: '8px 0 0 8px', borderRight: 'none', maxWidth: 80, fontSize: 12, fontWeight: 600, padding: '8px 4px' }}>
+                      {CURRENCIES.map(c => <option key={c.code} value={c.code}>{c.symbol}</option>)}
+                    </select>
+                    <input className="ec-input" type="number" min="0" step="any" placeholder="0"
+                      value={ef.budget_total === 0 ? '' : ef.budget_total || ''}
+                      onChange={e => setEf({...ef, budget_total: e.target.value === '' ? '' : parseFloat(e.target.value)})}
+                      style={{ borderRadius: '0 8px 8px 0', borderLeft: 'none' }} />
+                  </div>
+                </div>
               </div>
               <button data-testid="save-event-btn" onClick={saveEvent} className="ec-btn ec-btn-primary" style={{ marginTop: 12 }}><Save size={14} /> Save</button>
             </div>
@@ -310,7 +327,7 @@ export default function EventDetail() {
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
 
           {/* ── OVERVIEW ── */}
-          {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} tPaid={tPaid} cG={cG} cT={cT} setTab={setTab} setModal={setModal} fmt={fmt} />}
+          {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} tPaid={tPaid} cG={cG} cT={cT} setTab={setTab} setModal={setModal} fmt={fmt} eventId={eventId} load={load} />}
 
           {/* ── VENDORS (Interactive) ── */}
           {tab === 'vendors' && (
@@ -331,7 +348,7 @@ export default function EventDetail() {
               editingBudget={editingBudget} setEditingBudget={setEditingBudget}
               patchBudget={patchBudget} onAdd={() => setModal('budget')}
               onDelete={id => { api.del(`/api/events/${eventId}/budget/${id}`); load(); }}
-              fmt={fmt}
+              fmt={fmt} eventId={eventId} load={load}
             />
           )}
 
@@ -680,12 +697,24 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
 /* ═══════════════════════════════════════════════════
    OVERVIEW TAB — Command Center
    ═══════════════════════════════════════════════════ */
-function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, tPaid, cG, cT, setTab, setModal, fmt }) {
+function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, tPaid, cG, cT, setTab, setModal, fmt, eventId, load }) {
+  const [editingBudgetCap, setEditingBudgetCap] = useState(false);
+  const [budgetCapValue, setBudgetCapValue] = useState('');
   const budgetCap = event.budget_total || tE || 1;
   const budgetPct = Math.min(100, Math.round((tA / budgetCap) * 100));
   const guestPct = guests.length > 0 ? Math.round((cG / guests.length) * 100) : 0;
   const taskPct = tasks.length > 0 ? Math.round((cT / tasks.length) * 100) : 0;
   const seatFill = seating.length > 0 ? Math.round((seating.reduce((s, t) => s + (t.guests?.length || 0), 0) / seating.reduce((s, t) => s + (t.capacity || 1), 0)) * 100) : 0;
+
+  const saveBudgetCap = async () => {
+    const val = parseFloat(budgetCapValue);
+    if (isNaN(val) || val < 0) return;
+    try {
+      await api.put(`/api/events/${eventId}`, { budget_total: val });
+      load(); setEditingBudgetCap(false);
+      toast.success('Budget updated');
+    } catch (e) { toast.error(e.message); }
+  };
 
   // Budget donut data
   const categoryTotals = {};
@@ -763,7 +792,7 @@ function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, t
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, marginBottom: 20 }}>
             {[
-              { label: 'Budget Spent', value: fmt(tA), sub: `of ${fmt(budgetCap)}`, pct: budgetPct, color: budgetPct > 90 ? 'var(--error)' : 'var(--accent)', icon: <DollarSign size={16} /> },
+              { label: 'Budget Spent', value: fmt(tA), sub: `of ${fmt(budgetCap)}`, pct: budgetPct, color: budgetPct > 90 ? 'var(--error)' : 'var(--accent)', icon: <DollarSign size={16} />, editable: true },
               { label: 'Guests Confirmed', value: cG, sub: `of ${guests.length} invited`, pct: guestPct, color: 'var(--success)', icon: <Users size={16} /> },
               { label: 'Tasks Done', value: cT, sub: `of ${tasks.length} total`, pct: taskPct, color: 'var(--accent)', icon: <CheckSquare size={16} /> },
               { label: 'Seats Filled', value: `${seatFill}%`, sub: `${seating.length} tables`, pct: seatFill, color: '#8b5cf6', icon: <Armchair size={16} /> },
@@ -775,7 +804,27 @@ function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, t
                 </div>
                 <div style={{ color: kpi.color, opacity: 0.7, marginBottom: 8 }}>{kpi.icon}</div>
                 <p style={{ fontSize: 24, fontWeight: 800, fontFamily: 'var(--font-mono)', lineHeight: 1 }}>{kpi.value}</p>
-                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{kpi.sub}</p>
+                {kpi.editable ? (
+                  editingBudgetCap ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>of</span>
+                      <input data-testid="inline-budget-input" type="number" min="0" step="any" autoFocus
+                        className="ec-inline-edit" value={budgetCapValue}
+                        onChange={e => setBudgetCapValue(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') saveBudgetCap(); if (e.key === 'Escape') setEditingBudgetCap(false); }}
+                        onBlur={saveBudgetCap}
+                        style={{ width: 100, fontSize: 11, padding: '2px 4px' }} />
+                    </div>
+                  ) : (
+                    <p data-testid="budget-cap-editable" onClick={() => { setBudgetCapValue(event.budget_total || tE || ''); setEditingBudgetCap(true); }}
+                      style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                      className="group">
+                      {kpi.sub} <Edit3 size={10} style={{ opacity: 0.4 }} />
+                    </p>
+                  )
+                ) : (
+                  <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{kpi.sub}</p>
+                )}
                 <p style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 600, marginTop: 2, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{kpi.label}</p>
               </motion.div>
             ))}
@@ -932,9 +981,21 @@ function ProgressRing({ pct, color, size = 52 }) {
 /* ═══════════════════════════════════════════════════
    BUDGET TAB (Interactive with inline editing)
    ═══════════════════════════════════════════════════ */
-function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudget, patchBudget, onAdd, onDelete, fmt }) {
+function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudget, patchBudget, onAdd, onDelete, fmt, eventId, load }) {
   const remaining = tA - tPaid;
   const budgetCap = event.budget_total || tE || 1;
+  const [editingTotal, setEditingTotal] = useState(false);
+  const [totalValue, setTotalValue] = useState('');
+
+  const saveTotalBudget = async () => {
+    const val = parseFloat(totalValue);
+    if (isNaN(val) || val < 0) return;
+    try {
+      await api.put(`/api/events/${eventId}`, { budget_total: val });
+      load(); setEditingTotal(false);
+      toast.success('Total budget updated');
+    } catch (e) { toast.error(e.message); }
+  };
 
   const getBadgeColor = (item) => {
     const paid = item.amount_paid || 0;
@@ -956,6 +1017,29 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
 
   return (
     <div>
+      {/* Total Budget Header */}
+      <div className="ec-glass" style={{ padding: '14px 18px', borderRadius: 14, marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Target size={16} style={{ color: 'var(--accent)' }} />
+          <span style={{ fontSize: 13, fontWeight: 600 }}>Total Budget</span>
+        </div>
+        {editingTotal ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input data-testid="budget-total-inline" type="number" min="0" step="any" autoFocus
+              className="ec-inline-edit" value={totalValue}
+              onChange={e => setTotalValue(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') saveTotalBudget(); if (e.key === 'Escape') setEditingTotal(false); }}
+              onBlur={saveTotalBudget}
+              style={{ width: 140, fontSize: 18, fontWeight: 700, fontFamily: 'var(--font-mono)', textAlign: 'right', padding: '4px 8px' }} />
+          </div>
+        ) : (
+          <p data-testid="budget-total-display" onClick={() => { setTotalValue(event.budget_total || ''); setEditingTotal(true); }}
+            style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--font-mono)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
+            {fmt(budgetCap)} <Edit3 size={12} style={{ opacity: 0.3 }} />
+          </p>
+        )}
+      </div>
+
       {/* Summary cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
         {[

@@ -65,6 +65,7 @@ class EventCreate(BaseModel):
     budget_total: float = 0
     guest_count_estimate: int = 0
     status: str = "planning"
+    event_currency: str = "USD"
 
 class EventUpdate(BaseModel):
     title: Optional[str] = None
@@ -76,6 +77,7 @@ class EventUpdate(BaseModel):
     budget_total: Optional[float] = None
     guest_count_estimate: Optional[int] = None
     status: Optional[str] = None
+    event_currency: Optional[str] = None
 
 class VendorCreate(BaseModel):
     name: str
@@ -739,13 +741,13 @@ def _build_portal_response(link):
     event = db.events.find_one({"event_id": eid}, {"_id": 0})
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
-    planner = db.users.find_one({"user_id": link["user_id"]}, {"_id": 0, "name": 1, "default_currency": 1})
+    planner = db.users.find_one({"user_id": link["user_id"]}, {"_id": 0, "name": 1})
     planner_name = planner.get("name", "") if planner else ""
-    planner_currency = planner.get("default_currency", "USD") if planner else "USD"
+    event_currency = event.get("event_currency", "USD")
     response = {
         "event": event,
         "planner_name": planner_name,
-        "currency": planner_currency,
+        "currency": event_currency,
         "cover_photo_url": link.get("cover_photo_url", ""),
         "show_budget": link.get("show_budget", True),
         "show_guests": link.get("show_guests", True),

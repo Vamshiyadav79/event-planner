@@ -42,7 +42,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [notifs, setNotifs] = useState([]);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [form, setForm] = useState({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: 0, guest_count_estimate: 0 });
+  const [form, setForm] = useState({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: '', guest_count_estimate: '', event_currency: currency || 'USD' });
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
   const isPro = tier === 'professional';
@@ -59,7 +59,8 @@ export default function Dashboard() {
 
   const createEvent = async (e) => {
     e.preventDefault();
-    try { await api.post('/api/events', form); toast.success('Event created!'); setShowModal(false); setForm({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: 0, guest_count_estimate: 0 }); loadData(); }
+    const payload = { ...form, budget_total: parseFloat(form.budget_total) || 0, guest_count_estimate: parseInt(form.guest_count_estimate) || 0 };
+    try { await api.post('/api/events', payload); toast.success('Event created!'); setShowModal(false); setForm({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: '', guest_count_estimate: '', event_currency: currency || 'USD' }); loadData(); }
     catch (err) { toast.error(err.message); }
   };
 
@@ -258,20 +259,45 @@ export default function Dashboard() {
 
       {/* Create Event Modal */}
       {showModal && (
-        <div className="ec-modal-overlay" onClick={() => setShowModal(false)}>
+        <div className="ec-modal-overlay" onClick={() => setShowModal(false)} onKeyDown={e => { if (e.key === 'Escape') setShowModal(false); }}>
           <div className="ec-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
             <h2 data-testid="create-event-heading" style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Create New Event</h2>
             <form onSubmit={createEvent}>
-              <div style={{ marginBottom: 14 }}><label className="ec-label">Title</label><input data-testid="event-title-input" className="ec-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} required /></div>
+              <div style={{ marginBottom: 14 }}><label className="ec-label">Title</label><input data-testid="event-title-input" className="ec-input" value={form.title} onChange={e => setForm({...form, title: e.target.value})} required autoFocus /></div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
                 <div><label className="ec-label">Type</label><select data-testid="event-type-select" className="ec-input" value={form.event_type} onChange={e => setForm({...form, event_type: e.target.value})}>{TYPES.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}</select></div>
                 <div><label className="ec-label">Start Date</label><input data-testid="event-date-input" className="ec-input" type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})} required /></div>
               </div>
               <div style={{ marginBottom: 14 }}><label className="ec-label">Location</label><input data-testid="event-location-input" className="ec-input" value={form.location} onChange={e => setForm({...form, location: e.target.value})} /></div>
               <div style={{ marginBottom: 14 }}><label className="ec-label">Description</label><textarea data-testid="event-description-input" className="ec-input" rows={2} value={form.description} onChange={e => setForm({...form, description: e.target.value})} style={{ resize: 'vertical' }} /></div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-                <div><label className="ec-label">Budget</label><input data-testid="event-budget-input" className="ec-input" type="number" value={form.budget_total} onChange={e => setForm({...form, budget_total: parseFloat(e.target.value) || 0})} /></div>
-                <div><label className="ec-label">Est. Guests</label><input data-testid="event-guests-input" className="ec-input" type="number" value={form.guest_count_estimate} onChange={e => setForm({...form, guest_count_estimate: parseInt(e.target.value) || 0})} /></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <label className="ec-label">Budget</label>
+                  <div style={{ display: 'flex', gap: 0 }}>
+                    <select data-testid="event-currency-select" value={form.event_currency}
+                      onChange={e => setForm({...form, event_currency: e.target.value})}
+                      style={{
+                        background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRight: 'none',
+                        borderRadius: '8px 0 0 8px', padding: '8px 6px', fontSize: 12, fontWeight: 600,
+                        color: 'var(--text)', fontFamily: 'var(--font)', outline: 'none', cursor: 'pointer',
+                        minWidth: 62,
+                      }}>
+                      {CURRENCIES.map(c => <option key={c.code} value={c.code}>{c.symbol} {c.code}</option>)}
+                    </select>
+                    <input data-testid="event-budget-input" className="ec-input" type="number" min="0" step="any"
+                      placeholder="0"
+                      value={form.budget_total}
+                      onChange={e => setForm({...form, budget_total: e.target.value})}
+                      style={{ borderRadius: '0 8px 8px 0', borderLeft: 'none' }} />
+                  </div>
+                </div>
+                <div>
+                  <label className="ec-label">Est. Guests</label>
+                  <input data-testid="event-guests-input" className="ec-input" type="number" min="0" step="1"
+                    placeholder="0"
+                    value={form.guest_count_estimate}
+                    onChange={e => setForm({...form, guest_count_estimate: e.target.value})} />
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button type="button" onClick={() => setShowModal(false)} className="ec-btn ec-btn-secondary">Cancel</button>

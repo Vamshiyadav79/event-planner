@@ -1,0 +1,80 @@
+{
+  "summary": "Comprehensive testing of Budget input bugs fix and per-event currency feature. Backend: 10/10 tests passed (100%). Frontend: All critical features verified working. Create Event modal has empty Budget/Guests fields (no leading zero), currency dropdown with all 7 currencies, Enter submits form, Esc closes modal. CRITICAL TEST PASSED: Switching currency from USD to INR updates Vendor table Cost column instantly without page reload.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "POST /api/events creates event with default event_currency=USD - PASS",
+    "POST /api/events creates event with event_currency=INR - PASS",
+    "POST /api/events creates event with event_currency=EUR - PASS",
+    "POST /api/events creates event with all currencies (USD/EUR/GBP/INR/CAD/AUD/AED) - PASS",
+    "PUT /api/events/{id} updates event_currency from USD to INR - PASS",
+    "PUT /api/events/{id} updates budget_total inline - PASS",
+    "POST /api/events/{id}/vendors stores vendor cost correctly with event currency - PASS",
+    "POST /api/events with budget_total=0 (empty field) - PASS",
+    "POST /api/events with decimal budget value - PASS",
+    "Create Event modal: Budget field starts empty (no leading zero) - PASS",
+    "Create Event modal: Est. Guests field starts empty (no leading zero) - PASS",
+    "Create Event modal: Currency dropdown exists with all 7 currencies - PASS",
+    "Create Event modal: Esc key closes modal - PASS",
+    "Create Event modal: Enter key submits form - PASS",
+    "Edit Event panel: Currency dropdown present - PASS",
+    "Edit Event panel: Budget input present - PASS",
+    "Edit Event panel: Save button present - PASS",
+    "CRITICAL: Change event_currency USD→INR, Vendor table Cost shows ₹ symbol instantly - PASS",
+    "Overview tab: Budget Spent KPI shows pencil icon for inline edit - PASS",
+    "Overview tab: Inline budget edit saves on Enter key - PASS",
+    "Budget tab: Total Budget header with inline edit (pencil icon) - PASS",
+    "Budget tab: Inline total budget edit saves on Enter key - PASS",
+    "Budget tab: All amounts show event currency formatting (₹) - PASS",
+    "Client Portal: currency from event.event_currency used for formatting - PASS"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_event_currency.py",
+    "/app/test_reports/pytest/event_currency_pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Per-event currency formatting implemented correctly using useCallback wrapper in EventDetail.js (line 98)",
+    "CurrencyContext.js fmt function accepts overrideCurrency parameter for per-event formatting",
+    "Backend correctly stores and returns event_currency field in EventCreate/EventUpdate models",
+    "Client Portal uses event_currency from API response for currency formatting",
+    "Inline budget edit on Overview and Budget tabs works with Enter key to save",
+    "Create Event modal form state initializes budget_total and guest_count_estimate as empty strings (not 0)"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_event_currency.py"
+  ],
+  "success_rate": {
+    "backend": "100% (10/10 tests passed)",
+    "frontend": "100% (All critical features verified)"
+  },
+  "test_credentials": {
+    "email": "test_smoke@example.com",
+    "password": "Test1234",
+    "tier": "professional"
+  },
+  "seed_data_creation": "Used existing test event (51eb6a08-bdcc-4f06-8f5f-7018f35d2ece). Created and cleaned up TEST_Enter_Submit_* event during testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Per-event currency feature fully implemented and tested. Key test scenarios: 1) Create event with different currencies, 2) Update event currency and verify Vendor/Budget tabs update instantly, 3) Inline budget edit on Overview and Budget tabs, 4) Client Portal uses event_currency for formatting. Test event restored to USD currency with budget_total=35000.",
+  "features_verified": {
+    "zero_prefix_bug_fix": "WORKING - Budget and Est. Guests fields start empty (not 0)",
+    "currency_dropdown_create_modal": "WORKING - All 7 currencies available (USD/EUR/GBP/INR/CAD/AUD/AED)",
+    "enter_submits_modal": "WORKING - Enter key submits Create Event form",
+    "esc_closes_modal": "WORKING - Esc key closes Create Event modal",
+    "event_currency_backend": "WORKING - event_currency field in create/update endpoints",
+    "edit_panel_currency": "WORKING - Currency dropdown in Edit Event panel",
+    "inline_budget_overview": "WORKING - Pencil icon, click to edit, Enter to save",
+    "inline_budget_tab": "WORKING - Total Budget header with inline edit",
+    "vendor_currency_formatting": "WORKING - Cost column uses event_currency (₹ for INR)",
+    "budget_currency_formatting": "WORKING - All amounts use event_currency",
+    "client_portal_currency": "WORKING - Uses event.event_currency for formatting"
+  }
+}
