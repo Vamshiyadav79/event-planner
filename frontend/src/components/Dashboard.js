@@ -40,14 +40,25 @@ export default function Dashboard() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [showAI, setShowAI] = useState(false);
+  const [showAI, setShowAI] = useState(() => {
+    try { return sessionStorage.getItem('ec_ai_open') === 'true'; } catch { return false; }
+  });
   const [notifs, setNotifs] = useState([]);
   const [showNotifs, setShowNotifs] = useState(false);
-  const [aiMessages, setAiMessages] = useState([]);
+  const [aiMessages, setAiMessages] = useState(() => {
+    try { const s = sessionStorage.getItem('ec_ai_msgs'); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
-  const [selectedEventForAI, setSelectedEventForAI] = useState(null);
+  const [selectedEventForAI, setSelectedEventForAI] = useState(() => {
+    try { return sessionStorage.getItem('ec_ai_event') || null; } catch { return null; }
+  });
   const aiRef = useRef(null);
+
+  // Persist AI state to sessionStorage
+  useEffect(() => { try { sessionStorage.setItem('ec_ai_open', showAI); } catch {} }, [showAI]);
+  useEffect(() => { try { sessionStorage.setItem('ec_ai_msgs', JSON.stringify(aiMessages)); } catch {} }, [aiMessages]);
+  useEffect(() => { try { sessionStorage.setItem('ec_ai_event', selectedEventForAI || ''); } catch {} }, [selectedEventForAI]);
   const [form, setForm] = useState({ title: '', event_type: 'wedding', date: '', end_date: '', location: '', description: '', budget_total: 0, guest_count_estimate: 0 });
 
   const tier = user?.tier === 'professional_trial' ? 'professional' : (user?.tier || 'starter');
