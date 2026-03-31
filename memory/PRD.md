@@ -39,6 +39,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_8: Backend 100%, Frontend 20/20 100% (timeline overhaul)
 - iteration_9: Frontend 12/12 100% (modal focus fix, interactive calendar, sidebar unification, truncation)
 - iteration_10: Frontend 11/11 100% (calendar month navigation, today shortcut, quick-add, hover effects, filter persistence)
+- iteration_11: Frontend 22/22 100% (ALL modal focus-jump fixes: Vendor/Table/Budget/Guest, calendar year+month dropdowns, filter persistence)
 
 ## Prioritized Backlog
 ### P1
