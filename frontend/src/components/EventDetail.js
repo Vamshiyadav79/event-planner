@@ -113,15 +113,13 @@ export default function EventDetail() {
   };
 
   // CRUD handlers
-  const addVendor = async e => {
-    e.preventDefault();
+  const addVendor = async (data) => {
     try {
-      const v = await api.post(`/api/events/${eventId}/vendors`, vf);
-      // Budget sync: auto-create budget line item if cost > 0
-      if (vf.cost > 0) {
+      await api.post(`/api/events/${eventId}/vendors`, data);
+      if (data.cost > 0) {
         await api.post(`/api/events/${eventId}/budget`, {
-          category: vf.category, description: `Vendor: ${vf.name}`,
-          estimated_cost: vf.cost, actual_cost: vf.cost, amount_paid: 0, payment_method: '', notes: `Auto-synced from vendor ${vf.name}`
+          category: data.category, description: `Vendor: ${data.name}`,
+          estimated_cost: data.cost, actual_cost: data.cost, amount_paid: 0, payment_method: '', notes: `Auto-synced from vendor ${data.name}`
         });
       }
       setModal(null);
@@ -153,17 +151,16 @@ export default function EventDetail() {
       load();
     } catch (e) { toast.error(e.message); }
   };
-  const addBudgetItem = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/budget`, bf); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
-  const addGuest = async e => { e.preventDefault(); await api.post(`/api/events/${eventId}/guests`, { ...gf, plus_one: gf.dependents.length > 0 }); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' }); load(); toast.success('Guest added'); };
+  const addBudgetItem = async (data) => { await api.post(`/api/events/${eventId}/budget`, data); setModal(null); setBf({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' }); load(); toast.success('Budget item added'); };
+  const addGuest = async (data) => { await api.post(`/api/events/${eventId}/guests`, { ...data, plus_one: data.dependents.length > 0 }); setModal(null); setGf({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' }); load(); toast.success('Guest added'); };
   const addTask = async (data) => { await api.post(`/api/events/${eventId}/tasks`, data); setModal(null); setTf({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '', ai_reminder: false }); load(); toast.success('Task added'); };
-  const addTable = async e => {
-    e.preventDefault();
-    const qty = Math.max(1, Math.min(sf.quantity || 1, 50));
+  const addTable = async (data) => {
+    const qty = Math.max(1, Math.min(data.quantity || 1, 50));
     try {
       const promises = [];
       for (let i = 0; i < qty; i++) {
-        const name = qty > 1 ? `${sf.table_name} ${i + 1}` : sf.table_name;
-        promises.push(api.post(`/api/events/${eventId}/seating`, { table_name: name, capacity: sf.capacity, shape: sf.shape, guests: [], notes: '' }));
+        const name = qty > 1 ? `${data.table_name} ${i + 1}` : data.table_name;
+        promises.push(api.post(`/api/events/${eventId}/seating`, { table_name: name, capacity: data.capacity, shape: data.shape, guests: [], notes: '' }));
       }
       const results = await Promise.all(promises);
       setSeating(prev => [...prev, ...results]);
@@ -389,57 +386,8 @@ export default function EventDetail() {
             {modal === 'vendor' && (
               <AddVendorModal vf={vf} setVf={setVf} savedVendors={savedVendors} onSubmit={addVendor} onCancel={() => setModal(null)} />
             )}
-            {modal === 'budget' && <ModalForm title="Add Budget Item" onSubmit={addBudgetItem} onCancel={() => setModal(null)}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FS l="Category" v={bf.category} s={v => setBf({...bf, category: v})} opts={BUDGET_CATS} tid="budget-category-select" />
-                <FI l="Description" v={bf.description} s={v => setBf({...bf, description: v})} r tid="budget-description-input" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FI l="Estimated ($)" v={bf.estimated_cost} s={v => setBf({...bf, estimated_cost: parseFloat(v) || 0})} t="number" tid="budget-estimated-input" />
-                <FI l="Actual ($)" v={bf.actual_cost} s={v => setBf({...bf, actual_cost: parseFloat(v) || 0})} t="number" tid="budget-actual-input" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FI l="Amount Paid ($)" v={bf.amount_paid} s={v => setBf({...bf, amount_paid: parseFloat(v) || 0})} t="number" tid="budget-paid-input" />
-                <FS l="Payment Method" v={bf.payment_method} s={v => setBf({...bf, payment_method: v})} opts={PAYMENT_METHODS} tid="budget-payment-method-select" />
-              </div>
-            </ModalForm>}
-            {modal === 'guest' && <ModalForm title="Add Guest" onSubmit={addGuest} onCancel={() => setModal(null)}>
-              <FI l="Name" v={gf.name} s={v => setGf({...gf, name: v})} r tid="guest-name-input" />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FI l="Email" v={gf.email} s={v => setGf({...gf, email: v})} tid="guest-email-input" />
-                <FI l="Phone" v={gf.phone} s={v => setGf({...gf, phone: v})} tid="guest-phone-input" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <FS l="RSVP" v={gf.rsvp_status} s={v => setGf({...gf, rsvp_status: v})} opts={RSVP_OPTIONS} tid="guest-rsvp-select" />
-                <div>
-                  <label className="ec-label">Meal</label>
-                  <MealCombo testId="guest-meal-select" value={gf.meal_preference} onChange={v => setGf({...gf, meal_preference: v})} className="ec-input" />
-                </div>
-              </div>
-              <FI l="Notes / Allergies" v={gf.notes} s={v => setGf({...gf, notes: v})} tid="guest-notes-input" />
-              {/* Dependents */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <label className="ec-label" style={{ margin: 0 }}>Additional Guests</label>
-                  <button type="button" data-testid="add-dependent-btn"
-                    onClick={() => setGf({...gf, dependents: [...gf.dependents, { name: '', meal_preference: '', rsvp_status: 'pending' }]})}
-                    style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: '1px dashed var(--accent)', borderRadius: 6, padding: '3px 10px', fontSize: 11, color: 'var(--accent)', cursor: 'pointer' }}>
-                    <UserPlus size={11} /> Add Guest
-                  </button>
-                </div>
-                {gf.dependents.map((dep, i) => (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 28px', gap: 8, paddingLeft: 14, borderLeft: '2px solid var(--accent-soft)', marginBottom: 6 }}>
-                    <input data-testid={`dependent-name-${i}`} className="ec-input" placeholder="Guest name" value={dep.name}
-                      onChange={e => { const d = [...gf.dependents]; d[i] = {...d[i], name: e.target.value}; setGf({...gf, dependents: d}); }} />
-                    <MealCombo testId={`dependent-meal-${i}`} value={dep.meal_preference || ''}
-                      onChange={v => { const d = [...gf.dependents]; d[i] = {...d[i], meal_preference: v}; setGf({...gf, dependents: d}); }}
-                      className="ec-input" />
-                    <button type="button" onClick={() => { const d = [...gf.dependents]; d.splice(i, 1); setGf({...gf, dependents: d}); }}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', padding: 0 }}><X size={14} /></button>
-                  </div>
-                ))}
-              </div>
-            </ModalForm>}
+            {modal === 'budget' && <AddBudgetModal bf={bf} onSubmit={addBudgetItem} onCancel={() => setModal(null)} />}
+            {modal === 'guest' && <AddGuestModal gf={gf} onSubmit={addGuest} onCancel={() => setModal(null)} />}
             {modal === 'task' && (
               <AddTaskModal tf={tf} setTf={setTf} onSubmit={addTask} onCancel={() => setModal(null)} />
             )}
@@ -585,22 +533,27 @@ function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVend
    ═══════════════════════════════════════════════════ */
 function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
   const nameRef = useRef(null);
+  const hasFocused = useRef(false);
+  const [local, setLocal] = useState({ ...vf });
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    nameRef.current?.focus();
+    if (!hasFocused.current) { nameRef.current?.focus(); hasFocused.current = true; }
+  }, []);
+
+  useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onCancel(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [onCancel]);
 
   const filtered = savedVendors.filter(sv =>
-    sv.name.toLowerCase().includes(searchQuery.toLowerCase()) && sv.name !== vf.name
+    sv.name.toLowerCase().includes(searchQuery.toLowerCase()) && sv.name !== local.name
   );
 
   const selectSaved = (sv) => {
-    setVf(prev => ({
+    setLocal(prev => ({
       ...prev,
       name: sv.name,
       category: sv.category || prev.category,
@@ -613,8 +566,13 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
     toast.success(`Autofilled from ${sv.name}`);
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit(local);
+  };
+
   return (
-    <form onSubmit={onSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSubmit(e); } }}>
+    <form onSubmit={handleSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(e); } }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
           <Users size={18} />
@@ -675,32 +633,32 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
         {/* Name */}
         <div>
           <label className="ec-label">Vendor Name</label>
-          <input ref={nameRef} data-testid="vendor-name-input" className="ec-input" value={vf.name}
-            onChange={e => setVf({ ...vf, name: e.target.value })} required placeholder="e.g. Grand Venue Co." />
+          <input ref={nameRef} data-testid="vendor-name-input" className="ec-input" value={local.name}
+            onChange={e => setLocal({ ...local, name: e.target.value })} required placeholder="e.g. Grand Venue Co." />
         </div>
 
         {/* Category + Status */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <FS l="Category" v={vf.category} s={v => setVf({...vf, category: v})} opts={VENDOR_CATS} tid="vendor-category-select" />
-          <FS l="Status" v={vf.status} s={v => setVf({...vf, status: v})} opts={VENDOR_STATUSES.map(s => s)} tid="vendor-status-select" />
+          <FS l="Category" v={local.category} s={v => setLocal({...local, category: v})} opts={VENDOR_CATS} tid="vendor-category-select" />
+          <FS l="Status" v={local.status} s={v => setLocal({...local, status: v})} opts={VENDOR_STATUSES.map(s => s)} tid="vendor-status-select" />
         </div>
 
         {/* Cost */}
         <div>
           <label className="ec-label">Cost ($)</label>
-          <input data-testid="vendor-cost-input" className="ec-input" type="number" value={vf.cost}
-            onChange={e => setVf({ ...vf, cost: parseFloat(e.target.value) || 0 })} />
-          {vf.cost > 0 && (
+          <input data-testid="vendor-cost-input" className="ec-input" type="number" value={local.cost}
+            onChange={e => setLocal({ ...local, cost: parseFloat(e.target.value) || 0 })} />
+          {local.cost > 0 && (
             <p style={{ fontSize: 10, color: 'var(--accent)', marginTop: 3, fontWeight: 500 }}>
-              This will auto-sync a ${vf.cost.toLocaleString()} line item to your Budget
+              This will auto-sync a ${local.cost.toLocaleString()} line item to your Budget
             </p>
           )}
         </div>
 
         {/* Email + Phone */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <FI l="Email" v={vf.contact_email} s={v => setVf({...vf, contact_email: v})} tid="vendor-email-input" />
-          <FI l="Phone" v={vf.contact_phone} s={v => setVf({...vf, contact_phone: v})} tid="vendor-phone-input" />
+          <FI l="Email" v={local.contact_email} s={v => setLocal({...local, contact_email: v})} tid="vendor-email-input" />
+          <FI l="Phone" v={local.contact_phone} s={v => setLocal({...local, contact_phone: v})} tid="vendor-phone-input" />
         </div>
       </div>
 
@@ -1623,14 +1581,33 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onAddWith
                 onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'none'; }}>
                 <ChevronDown size={14} style={{ transform: 'rotate(90deg)' }} />
               </button>
-              <h3 data-testid="cal-month-label"
-                onClick={() => setCalViewDate(new Date())}
-                title="Click to jump to today"
-                style={{ fontSize: 13, fontWeight: 700, cursor: 'pointer', flex: 1, textAlign: 'center', transition: 'color 0.15s' }}
-                onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)'; }}
-                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text)'; }}>
-                {new Date(calYear, calMo).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, justifyContent: 'center' }}>
+                <select data-testid="cal-month-select" value={calMo}
+                  onChange={e => setCalViewDate(new Date(calYear, parseInt(e.target.value), 1))}
+                  style={{
+                    background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer',
+                    fontSize: 13, fontWeight: 700, padding: '2px 0', outline: 'none', fontFamily: 'inherit',
+                    appearance: 'none', textAlign: 'right'
+                  }}>
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={i} style={{ background: 'var(--surface)', color: 'var(--text)' }}>
+                      {new Date(2000, i).toLocaleDateString('en-US', { month: 'long' })}
+                    </option>
+                  ))}
+                </select>
+                <select data-testid="cal-year-select" value={calYear}
+                  onChange={e => setCalViewDate(new Date(parseInt(e.target.value), calMo, 1))}
+                  style={{
+                    background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer',
+                    fontSize: 13, fontWeight: 700, padding: '2px 0', outline: 'none', fontFamily: 'inherit',
+                    appearance: 'none'
+                  }}>
+                  {Array.from({ length: 11 }, (_, i) => {
+                    const y = new Date().getFullYear() - 2 + i;
+                    return <option key={y} value={y} style={{ background: 'var(--surface)', color: 'var(--text)' }}>{y}</option>;
+                  })}
+                </select>
+              </div>
               <button data-testid="cal-next-month"
                 onClick={() => setCalViewDate(new Date(calYear, calMo + 1, 1))}
                 title="Next month"
@@ -2220,19 +2197,29 @@ function NudgeTab({ nudgeType, setNudgeType, nudgeMsg, setNudgeMsg, nudgeLoading
    ═══════════════════════════════════════════════════ */
 function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
   const nameRef = useRef(null);
-  const qty = sf.quantity || 1;
+  const hasFocused = useRef(false);
+  const [local, setLocal] = useState({ ...sf });
+  const qty = local.quantity || 1;
 
   useEffect(() => {
-    nameRef.current?.focus();
+    if (!hasFocused.current) { nameRef.current?.focus(); hasFocused.current = true; }
+  }, []);
+
+  useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onCancel(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [onCancel]);
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSubmit(local);
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      onSubmit(e);
+      handleSubmit(e);
     }
   };
 
@@ -2242,11 +2229,11 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
   ];
 
   const previewNames = qty > 1
-    ? Array.from({ length: Math.min(qty, 4) }, (_, i) => `${sf.table_name || 'Table'} ${i + 1}`).join(', ') + (qty > 4 ? `, ... +${qty - 4} more` : '')
+    ? Array.from({ length: Math.min(qty, 4) }, (_, i) => `${local.table_name || 'Table'} ${i + 1}`).join(', ') + (qty > 4 ? `, ... +${qty - 4} more` : '')
     : null;
 
   return (
-    <form onSubmit={onSubmit} onKeyDown={handleKeyDown}>
+    <form onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
           <Armchair size={18} />
@@ -2262,13 +2249,13 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 10 }}>
           <div>
             <label className="ec-label">Table Name</label>
-            <input ref={nameRef} data-testid="table-name-input" className="ec-input" value={sf.table_name}
-              onChange={e => setSf({ ...sf, table_name: e.target.value })} required placeholder="e.g. Head Table" />
+            <input ref={nameRef} data-testid="table-name-input" className="ec-input" value={local.table_name}
+              onChange={e => setLocal({ ...local, table_name: e.target.value })} required placeholder="e.g. Head Table" />
           </div>
           <div>
             <label className="ec-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Hash size={10} /> Qty</label>
             <input data-testid="table-quantity-input" className="ec-input" type="number" min={1} max={50}
-              value={sf.quantity} onChange={e => setSf({ ...sf, quantity: Math.max(1, parseInt(e.target.value) || 1) })}
+              value={local.quantity} onChange={e => setLocal({ ...local, quantity: Math.max(1, parseInt(e.target.value) || 1) })}
               style={{ textAlign: 'center' }} />
           </div>
         </div>
@@ -2285,10 +2272,10 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
           <label className="ec-label">Shape</label>
           <div data-testid="shape-toggle-group" style={{ display: 'flex', gap: 8 }}>
             {shapes.map(s => {
-              const active = sf.shape === s.id;
+              const active = local.shape === s.id;
               return (
                 <button key={s.id} type="button" data-testid={`shape-toggle-${s.id}`}
-                  onClick={() => setSf({ ...sf, shape: s.id })}
+                  onClick={() => setLocal({ ...local, shape: s.id })}
                   style={{
                     flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
                     padding: '14px 12px', borderRadius: 12, cursor: 'pointer', transition: 'all 0.2s',
@@ -2309,12 +2296,12 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
         <div>
           <label className="ec-label">Seats per Table</label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button type="button" onClick={() => setSf({ ...sf, capacity: Math.max(1, sf.capacity - 1) })}
+            <button type="button" onClick={() => setLocal({ ...local, capacity: Math.max(1, local.capacity - 1) })}
               className="ec-btn ec-btn-secondary" style={{ width: 36, height: 36, padding: 0, justifyContent: 'center', borderRadius: 10, fontSize: 16, fontWeight: 700 }}>−</button>
             <input data-testid="table-capacity-input" className="ec-input" type="number" min={1}
-              value={sf.capacity} onChange={e => setSf({ ...sf, capacity: Math.max(1, parseInt(e.target.value) || 8) })}
+              value={local.capacity} onChange={e => setLocal({ ...local, capacity: Math.max(1, parseInt(e.target.value) || 8) })}
               style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700, flex: 1 }} />
-            <button type="button" onClick={() => setSf({ ...sf, capacity: sf.capacity + 1 })}
+            <button type="button" onClick={() => setLocal({ ...local, capacity: local.capacity + 1 })}
               className="ec-btn ec-btn-secondary" style={{ width: 36, height: 36, padding: 0, justifyContent: 'center', borderRadius: 10, fontSize: 16, fontWeight: 700 }}>+</button>
           </div>
           <p style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textAlign: 'center' }}>Industry standard: 8 seats</p>
@@ -2323,14 +2310,14 @@ function AddTableModal({ sf, setSf, onSubmit, onCancel }) {
         {/* Mini preview */}
         <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0' }}>
           <div style={{
-            width: sf.shape === 'rectangle' ? 72 : 56, height: 56,
-            borderRadius: sf.shape === 'round' ? '50%' : 10,
+            width: local.shape === 'rectangle' ? 72 : 56, height: 56,
+            borderRadius: local.shape === 'round' ? '50%' : 10,
             background: 'var(--accent-soft)', border: '2px solid var(--accent)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column',
             transition: 'all 0.3s ease',
           }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{sf.table_name || '...'}</span>
-            <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>0/{sf.capacity}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{local.table_name || '...'}</span>
+            <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>0/{local.capacity}</span>
           </div>
         </div>
       </div>
@@ -2488,4 +2475,93 @@ function FI({ l, v, s, t = 'text', r, tid }) {
 
 function FS({ l, v, s, opts, tid }) {
   return <div><label className="ec-label">{l}</label><select data-testid={tid} className="ec-input" value={v} onChange={e => s(e.target.value)}>{opts.map(o => <option key={o} value={o}>{typeof o === 'string' ? (o || 'None') : o}</option>)}</select></div>;
+}
+
+
+function AddBudgetModal({ bf, onSubmit, onCancel }) {
+  const [local, setLocal] = useState({ ...bf });
+  useEffect(() => {
+    const handler = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onCancel]);
+  const handleSubmit = (e) => { e.preventDefault(); onSubmit(local); };
+  return (
+    <form onSubmit={handleSubmit}>
+      <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Add Budget Item</h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FS l="Category" v={local.category} s={v => setLocal({...local, category: v})} opts={BUDGET_CATS} tid="budget-category-select" />
+          <FI l="Description" v={local.description} s={v => setLocal({...local, description: v})} r tid="budget-description-input" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FI l="Estimated ($)" v={local.estimated_cost} s={v => setLocal({...local, estimated_cost: parseFloat(v) || 0})} t="number" tid="budget-estimated-input" />
+          <FI l="Actual ($)" v={local.actual_cost} s={v => setLocal({...local, actual_cost: parseFloat(v) || 0})} t="number" tid="budget-actual-input" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FI l="Amount Paid ($)" v={local.amount_paid} s={v => setLocal({...local, amount_paid: parseFloat(v) || 0})} t="number" tid="budget-paid-input" />
+          <FS l="Payment Method" v={local.payment_method} s={v => setLocal({...local, payment_method: v})} opts={PAYMENT_METHODS} tid="budget-payment-method-select" />
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18 }}>
+        <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
+        <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary">Add</button>
+      </div>
+    </form>
+  );
+}
+
+function AddGuestModal({ gf, onSubmit, onCancel }) {
+  const [local, setLocal] = useState({ ...gf });
+  useEffect(() => {
+    const handler = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onCancel]);
+  const handleSubmit = (e) => { e.preventDefault(); onSubmit(local); };
+  return (
+    <form onSubmit={handleSubmit}>
+      <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Add Guest</h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <FI l="Name" v={local.name} s={v => setLocal({...local, name: v})} r tid="guest-name-input" />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FI l="Email" v={local.email} s={v => setLocal({...local, email: v})} tid="guest-email-input" />
+          <FI l="Phone" v={local.phone} s={v => setLocal({...local, phone: v})} tid="guest-phone-input" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <FS l="RSVP" v={local.rsvp_status} s={v => setLocal({...local, rsvp_status: v})} opts={RSVP_OPTIONS} tid="guest-rsvp-select" />
+          <div>
+            <label className="ec-label">Meal</label>
+            <MealCombo testId="guest-meal-select" value={local.meal_preference} onChange={v => setLocal({...local, meal_preference: v})} className="ec-input" />
+          </div>
+        </div>
+        <FI l="Notes / Allergies" v={local.notes} s={v => setLocal({...local, notes: v})} tid="guest-notes-input" />
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <label className="ec-label" style={{ margin: 0 }}>Additional Guests</label>
+            <button type="button" data-testid="add-dependent-btn"
+              onClick={() => setLocal({...local, dependents: [...local.dependents, { name: '', meal_preference: '', rsvp_status: 'pending' }]})}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: '1px dashed var(--accent)', borderRadius: 6, padding: '3px 10px', fontSize: 11, color: 'var(--accent)', cursor: 'pointer' }}>
+              <UserPlus size={11} /> Add Guest
+            </button>
+          </div>
+          {local.dependents.map((dep, i) => (
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 28px', gap: 8, paddingLeft: 14, borderLeft: '2px solid var(--accent-soft)', marginBottom: 6 }}>
+              <input data-testid={`dependent-name-${i}`} className="ec-input" placeholder="Guest name" value={dep.name}
+                onChange={e => { const d = [...local.dependents]; d[i] = {...d[i], name: e.target.value}; setLocal({...local, dependents: d}); }} />
+              <MealCombo testId={`dependent-meal-${i}`} value={dep.meal_preference || ''}
+                onChange={v => { const d = [...local.dependents]; d[i] = {...d[i], meal_preference: v}; setLocal({...local, dependents: d}); }}
+                className="ec-input" />
+              <button type="button" onClick={() => { const d = [...local.dependents]; d.splice(i, 1); setLocal({...local, dependents: d}); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--error)', padding: 0 }}><X size={14} /></button>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18 }}>
+        <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
+        <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary">Add</button>
+      </div>
+    </form>
+  );
 }
