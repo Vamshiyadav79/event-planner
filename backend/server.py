@@ -202,6 +202,17 @@ def get_me(user=Depends(get_user_from_header)):
     u["tier"] = get_user_tier(user["user_id"])
     return u
 
+@app.patch("/api/auth/settings")
+def update_settings(updates: dict, user=Depends(get_user_from_header)):
+    allowed = {"currency"}
+    filtered = {k: v for k, v in updates.items() if k in allowed}
+    if not filtered:
+        raise HTTPException(status_code=400, detail="No valid fields to update")
+    db.users.update_one({"user_id": user["user_id"]}, {"$set": filtered})
+    u = db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password": 0})
+    u["tier"] = get_user_tier(user["user_id"])
+    return u
+
 # ── Events CRUD ───────────────────────────────────────────
 
 @app.get("/api/events")

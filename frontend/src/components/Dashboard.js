@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useTheme, api } from '../App';
+import { useCurrency, CURRENCIES } from './CurrencyContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, Calendar, Users, DollarSign, LogOut, Plus, Search, Clock, MapPin, Trash2, Sun, Moon,
@@ -31,6 +32,7 @@ function ProgressRing({ value, max, size = 56, stroke = 4, color = 'var(--accent
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { fmt, currency, setCurrency, CURRENCIES: currencyList } = useCurrency();
   const nav = useNavigate();
   const [events, setEvents] = useState([]);
   const [stats, setStats] = useState(null);
@@ -116,6 +118,14 @@ export default function Dashboard() {
             )}
           </div>
           <button onClick={toggleTheme} className="ec-btn ec-btn-ghost">{theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}</button>
+          <select data-testid="currency-selector" value={currency} onChange={e => setCurrency(e.target.value)}
+            style={{
+              background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8,
+              color: 'var(--text)', fontSize: 12, fontWeight: 600, padding: '4px 8px', cursor: 'pointer',
+              fontFamily: 'var(--font-mono)', outline: 'none'
+            }}>
+            {currencyList.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
+          </select>
           <div style={{ width: 1, height: 20, background: 'var(--border)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ width: 28, height: 28, borderRadius: 7, background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 12, fontWeight: 700 }}>{user?.name?.charAt(0)?.toUpperCase()}</div>
@@ -162,7 +172,7 @@ export default function Dashboard() {
                   <ProgressRing value={s.value} max={s.max} color={s.color} />
                   <div>
                     <p style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-mono)', lineHeight: 1.2 }}>
-                      {typeof s.value === 'number' && s.label.includes('Budget') ? `$${s.value.toLocaleString()}` : s.value}
+                      {typeof s.value === 'number' && s.label.includes('Budget') ? fmt(s.value) : s.value}
                     </p>
                     <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>{s.label}</p>
                   </div>
@@ -276,7 +286,7 @@ export default function Dashboard() {
               <div style={{ marginBottom: 14 }}><label className="ec-label">Location</label><input data-testid="event-location-input" className="ec-input" value={form.location} onChange={e => setForm({...form, location: e.target.value})} /></div>
               <div style={{ marginBottom: 14 }}><label className="ec-label">Description</label><textarea data-testid="event-description-input" className="ec-input" rows={2} value={form.description} onChange={e => setForm({...form, description: e.target.value})} style={{ resize: 'vertical' }} /></div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-                <div><label className="ec-label">Budget ($)</label><input data-testid="event-budget-input" className="ec-input" type="number" value={form.budget_total} onChange={e => setForm({...form, budget_total: parseFloat(e.target.value) || 0})} /></div>
+                <div><label className="ec-label">Budget</label><input data-testid="event-budget-input" className="ec-input" type="number" value={form.budget_total} onChange={e => setForm({...form, budget_total: parseFloat(e.target.value) || 0})} /></div>
                 <div><label className="ec-label">Est. Guests</label><input data-testid="event-guests-input" className="ec-input" type="number" value={form.guest_count_estimate} onChange={e => setForm({...form, guest_count_estimate: parseInt(e.target.value) || 0})} /></div>
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

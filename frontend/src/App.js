@@ -8,6 +8,7 @@ import EventDetail from './components/EventDetail';
 import Pricing from './components/Pricing';
 import ClientPortal from './components/ClientPortal';
 import UpgradeScreen from './components/UpgradeScreen';
+import { CurrencyProvider } from './components/CurrencyContext';
 import './App.css';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -92,6 +93,7 @@ function App() {
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
       <AuthContext.Provider value={{ user, login, logout, setUser }}>
+        <CurrencyProvider>
         <Router>
           <Toaster position="top-right" toastOptions={{ style: { fontFamily: 'var(--font)', borderRadius: '10px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', fontSize: '14px' } }} />
           <Routes>
@@ -104,6 +106,7 @@ function App() {
             <Route path="/event/:eventId/*" element={user ? (trialExpired ? <Navigate to="/upgrade" /> : <EventDetail />) : <Navigate to="/auth" />} />
           </Routes>
         </Router>
+        </CurrencyProvider>
       </AuthContext.Provider>
     </ThemeContext.Provider>
   );

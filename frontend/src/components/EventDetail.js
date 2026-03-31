@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../App';
+import { useCurrency, CURRENCIES } from './CurrencyContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, LayoutDashboard, Users, DollarSign, CheckSquare,
@@ -53,6 +54,7 @@ export default function EventDetail() {
   const { eventId } = useParams();
   const nav = useNavigate();
   const { user } = useAuth();
+  const { fmt, getSymbol, currency } = useCurrency();
   const [event, setEvent] = useState(null);
   const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(true);
@@ -308,7 +310,7 @@ export default function EventDetail() {
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
 
           {/* ── OVERVIEW ── */}
-          {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} tPaid={tPaid} cG={cG} cT={cT} setTab={setTab} setModal={setModal} />}
+          {tab === 'overview' && <OverviewTab event={event} vendors={vendors} budget={budget} guests={guests} tasks={tasks} seating={seating} tE={tE} tA={tA} tPaid={tPaid} cG={cG} cT={cT} setTab={setTab} setModal={setModal} fmt={fmt} />}
 
           {/* ── VENDORS (Interactive) ── */}
           {tab === 'vendors' && (
@@ -318,6 +320,7 @@ export default function EventDetail() {
               patchVendor={patchVendor}
               onAdd={() => { loadSavedVendors(); setModal('vendor'); }}
               onDelete={id => { api.del(`/api/events/${eventId}/vendors/${id}`); load(); }}
+              fmt={fmt}
             />
           )}
 
@@ -328,6 +331,7 @@ export default function EventDetail() {
               editingBudget={editingBudget} setEditingBudget={setEditingBudget}
               patchBudget={patchBudget} onAdd={() => setModal('budget')}
               onDelete={id => { api.del(`/api/events/${eventId}/budget/${id}`); load(); }}
+              fmt={fmt}
             />
           )}
 
@@ -404,7 +408,7 @@ export default function EventDetail() {
 /* ═══════════════════════════════════════════════════
    VENDORS TAB (Interactive with inline editing, status dropdown, budget sync)
    ═══════════════════════════════════════════════════ */
-function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVendor, onAdd, onDelete }) {
+function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVendor, onAdd, onDelete, fmt }) {
   const statusCounts = VENDOR_STATUSES.reduce((acc, s) => {
     acc[s] = vendors.filter(v => v.status === s).length;
     return acc;
@@ -416,7 +420,7 @@ function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVend
       {/* Summary row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 20 }}>
         {[
-          { l: 'Total', v: vendors.length, sub: `$${totalCost.toLocaleString()}` },
+          { l: 'Total', v: vendors.length, sub: fmt(totalCost) },
           { l: 'Booked', v: statusCounts.booked || 0, cls: 'ec-badge-green' },
           { l: 'Negotiating', v: statusCounts.negotiating || 0, cls: 'ec-badge-yellow' },
           { l: 'Inquiry', v: statusCounts.inquiry || 0, cls: 'ec-badge-gray' },
@@ -487,7 +491,7 @@ function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVend
                         <span data-testid={`vendor-cost-${v.vendor_id}`}
                           style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
                           onClick={() => setEditingVendor(v.vendor_id)}>
-                          ${(v.cost || 0).toLocaleString()}
+                          {fmt(v.cost || 0)}
                         </span>
                       )}
                     </td>
@@ -645,12 +649,12 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
 
         {/* Cost */}
         <div>
-          <label className="ec-label">Cost ($)</label>
+          <label className="ec-label">Cost</label>
           <input data-testid="vendor-cost-input" className="ec-input" type="number" value={local.cost}
             onChange={e => setLocal({ ...local, cost: parseFloat(e.target.value) || 0 })} />
           {local.cost > 0 && (
             <p style={{ fontSize: 10, color: 'var(--accent)', marginTop: 3, fontWeight: 500 }}>
-              This will auto-sync a ${local.cost.toLocaleString()} line item to your Budget
+              This will auto-sync a {local.cost.toLocaleString()} line item to your Budget
             </p>
           )}
         </div>
@@ -677,7 +681,7 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
 /* ═══════════════════════════════════════════════════
    OVERVIEW TAB — Command Center
    ═══════════════════════════════════════════════════ */
-function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, tPaid, cG, cT, setTab, setModal }) {
+function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, tPaid, cG, cT, setTab, setModal, fmt }) {
   const budgetCap = event.budget_total || tE || 1;
   const budgetPct = Math.min(100, Math.round((tA / budgetCap) * 100));
   const guestPct = guests.length > 0 ? Math.round((cG / guests.length) * 100) : 0;
@@ -760,7 +764,7 @@ function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, t
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, marginBottom: 20 }}>
             {[
-              { label: 'Budget Spent', value: `$${tA.toLocaleString()}`, sub: `of $${budgetCap.toLocaleString()}`, pct: budgetPct, color: budgetPct > 90 ? 'var(--error)' : 'var(--accent)', icon: <DollarSign size={16} /> },
+              { label: 'Budget Spent', value: fmt(tA), sub: `of ${fmt(budgetCap)}`, pct: budgetPct, color: budgetPct > 90 ? 'var(--error)' : 'var(--accent)', icon: <DollarSign size={16} /> },
               { label: 'Guests Confirmed', value: cG, sub: `of ${guests.length} invited`, pct: guestPct, color: 'var(--success)', icon: <Users size={16} /> },
               { label: 'Tasks Done', value: cT, sub: `of ${tasks.length} total`, pct: taskPct, color: 'var(--accent)', icon: <CheckSquare size={16} /> },
               { label: 'Seats Filled', value: `${seatFill}%`, sub: `${seating.length} tables`, pct: seatFill, color: '#8b5cf6', icon: <Armchair size={16} /> },
@@ -809,7 +813,7 @@ function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, t
                     })()}
                   </svg>
                   <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                    <p style={{ fontSize: 18, fontWeight: 800, fontFamily: 'var(--font-mono)' }}>${tA > 1000 ? `${(tA / 1000).toFixed(1)}k` : tA}</p>
+                    <p style={{ fontSize: 18, fontWeight: 800, fontFamily: 'var(--font-mono)' }}>{fmt(tA)}</p>
                     <p style={{ fontSize: 9, color: 'var(--text-muted)' }}>Total Actual</p>
                   </div>
                 </div>
@@ -819,7 +823,7 @@ function OverviewTab({ event, vendors, budget, guests, tasks, seating, tE, tA, t
                     <div key={i} data-testid={`donut-legend-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div style={{ width: 10, height: 10, borderRadius: 3, background: d.color, flexShrink: 0 }} />
                       <span style={{ fontSize: 12, flex: 1 }}>{d.cat}</span>
-                      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 600 }}>${d.val.toLocaleString()}</span>
+                      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{fmt(d.val)}</span>
                       <span style={{ fontSize: 10, color: 'var(--text-muted)', width: 32, textAlign: 'right' }}>{d.pct}%</span>
                     </div>
                   ))}
@@ -929,7 +933,7 @@ function ProgressRing({ pct, color, size = 52 }) {
 /* ═══════════════════════════════════════════════════
    BUDGET TAB (Interactive with inline editing)
    ═══════════════════════════════════════════════════ */
-function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudget, patchBudget, onAdd, onDelete }) {
+function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudget, patchBudget, onAdd, onDelete, fmt }) {
   const remaining = tA - tPaid;
   const budgetCap = event.budget_total || tE || 1;
 
@@ -969,7 +973,7 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
             </div>
             <p data-testid={`budget-summary-${s.l.toLowerCase().replace(/ /g, '-')}`}
               style={{ fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-mono)', color: s.warn ? 'var(--error)' : undefined }}>
-              ${s.v.toLocaleString()}
+              {fmt(s.v)}
             </p>
           </motion.div>
         ))}
@@ -1015,19 +1019,19 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
                       <input className="ec-inline-edit" defaultValue={item.description}
                         onBlur={e => patchBudget(item.item_id, { description: e.target.value })} autoFocus />
                     ) : <span style={{ cursor: 'pointer' }} onClick={() => setEditingBudget(item.item_id)}>{item.description || '-'}</span>}</td>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>${(item.estimated_cost || 0).toLocaleString()}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{fmt(item.estimated_cost || 0)}</td>
                     <td>{isEditing ? (
                       <input className="ec-inline-edit" type="number" defaultValue={item.actual_cost || 0} style={{ width: 90 }}
                         onBlur={e => patchBudget(item.item_id, { actual_cost: parseFloat(e.target.value) || 0 })} />
                     ) : <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
-                        onClick={() => setEditingBudget(item.item_id)}>${(item.actual_cost || 0).toLocaleString()}</span>}</td>
+                        onClick={() => setEditingBudget(item.item_id)}>{fmt(item.actual_cost || 0)}</span>}</td>
                     <td>{isEditing ? (
                       <input className="ec-inline-edit" type="number" defaultValue={item.amount_paid || 0} style={{ width: 90 }}
                         onBlur={e => patchBudget(item.item_id, { amount_paid: parseFloat(e.target.value) || 0 })} />
                     ) : <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, cursor: 'pointer' }}
-                        onClick={() => setEditingBudget(item.item_id)}>${(item.amount_paid || 0).toLocaleString()}</span>}</td>
+                        onClick={() => setEditingBudget(item.item_id)}>{fmt(item.amount_paid || 0)}</span>}</td>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: itemRemaining > 0 ? 'var(--error)' : 'var(--success)' }}>
-                      ${itemRemaining.toLocaleString()}
+                      {fmt(itemRemaining)}
                     </td>
                     <td>{isEditing ? (
                       <select className="ec-inline-edit" defaultValue={item.payment_method || ''} style={{ width: 100 }}
@@ -1568,7 +1572,7 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onAddWith
         <div className="ec-glass" data-testid="sidebar-container" style={{ borderRadius: 18, padding: 0, overflow: 'hidden' }}>
           {/* Mini Calendar - Interactive with Month Navigation */}
           <div style={{ padding: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 10 }}>
               <CalendarDays size={14} color="var(--accent)" />
               <button data-testid="cal-prev-month"
                 onClick={() => setCalViewDate(new Date(calYear, calMo - 1, 1))}
@@ -1581,33 +1585,7 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onAddWith
                 onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'none'; }}>
                 <ChevronDown size={14} style={{ transform: 'rotate(90deg)' }} />
               </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, justifyContent: 'center' }}>
-                <select data-testid="cal-month-select" value={calMo}
-                  onChange={e => setCalViewDate(new Date(calYear, parseInt(e.target.value), 1))}
-                  style={{
-                    background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer',
-                    fontSize: 13, fontWeight: 700, padding: '2px 0', outline: 'none', fontFamily: 'inherit',
-                    appearance: 'none', textAlign: 'right'
-                  }}>
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <option key={i} value={i} style={{ background: 'var(--surface)', color: 'var(--text)' }}>
-                      {new Date(2000, i).toLocaleDateString('en-US', { month: 'long' })}
-                    </option>
-                  ))}
-                </select>
-                <select data-testid="cal-year-select" value={calYear}
-                  onChange={e => setCalViewDate(new Date(parseInt(e.target.value), calMo, 1))}
-                  style={{
-                    background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer',
-                    fontSize: 13, fontWeight: 700, padding: '2px 0', outline: 'none', fontFamily: 'inherit',
-                    appearance: 'none'
-                  }}>
-                  {Array.from({ length: 11 }, (_, i) => {
-                    const y = new Date().getFullYear() - 2 + i;
-                    return <option key={y} value={y} style={{ background: 'var(--surface)', color: 'var(--text)' }}>{y}</option>;
-                  })}
-                </select>
-              </div>
+              <CalendarNavPopover calYear={calYear} calMo={calMo} setCalViewDate={setCalViewDate} isCurrentMonth={isCurrentMonth} />
               <button data-testid="cal-next-month"
                 onClick={() => setCalViewDate(new Date(calYear, calMo + 1, 1))}
                 title="Next month"
@@ -1778,6 +1756,135 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onAddWith
 /* ═══════════════════════════════════════════════════
    ADD TASK MODAL (Premium with auto-focus + AI Reminder toggle)
    ═══════════════════════════════════════════════════ */
+function CalendarNavPopover({ calYear, calMo, setCalViewDate, isCurrentMonth }) {
+  const [showPicker, setShowPicker] = useState(null); // 'month' | 'year' | null
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setShowPicker(null); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth();
+  const yearRange = Array.from({ length: 21 }, (_, i) => currentYear - 5 + i); // -5 to +15
+
+  return (
+    <div ref={ref} style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1, justifyContent: 'center', position: 'relative' }}>
+      {/* Month Button */}
+      <button data-testid="cal-month-btn" type="button"
+        onClick={() => setShowPicker(showPicker === 'month' ? null : 'month')}
+        style={{
+          background: showPicker === 'month' ? 'var(--accent-soft)' : 'transparent',
+          border: 'none', cursor: 'pointer', padding: '3px 8px', borderRadius: 6,
+          fontSize: 13, fontWeight: 700, color: showPicker === 'month' ? 'var(--accent)' : 'var(--text)',
+          transition: 'all 0.15s'
+        }}
+        onMouseEnter={e => { if (showPicker !== 'month') e.currentTarget.style.color = 'var(--accent)'; }}
+        onMouseLeave={e => { if (showPicker !== 'month') e.currentTarget.style.color = 'var(--text)'; }}>
+        {months[calMo]}
+      </button>
+      {/* Year Button */}
+      <button data-testid="cal-year-btn" type="button"
+        onClick={() => setShowPicker(showPicker === 'year' ? null : 'year')}
+        style={{
+          background: showPicker === 'year' ? 'var(--accent-soft)' : 'transparent',
+          border: 'none', cursor: 'pointer', padding: '3px 8px', borderRadius: 6,
+          fontSize: 13, fontWeight: 700, color: showPicker === 'year' ? 'var(--accent)' : 'var(--text)',
+          transition: 'all 0.15s'
+        }}
+        onMouseEnter={e => { if (showPicker !== 'year') e.currentTarget.style.color = 'var(--accent)'; }}
+        onMouseLeave={e => { if (showPicker !== 'year') e.currentTarget.style.color = 'var(--text)'; }}>
+        {calYear}
+      </button>
+
+      {/* Month Grid Popover (3x4) */}
+      {showPicker === 'month' && (
+        <div data-testid="month-grid-popover" style={{
+          position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)',
+          marginTop: 6, zIndex: 100, padding: 10, borderRadius: 12,
+          background: 'var(--surface)', border: '1px solid var(--border)',
+          backdropFilter: 'blur(20px)', boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
+          minWidth: 180
+        }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+            {months.map((m, i) => {
+              const isActive = calMo === i;
+              const isCurrent = currentMonth === i && calYear === currentYear;
+              return (
+                <button key={m} data-testid={`month-opt-${i}`} type="button"
+                  onClick={() => { setCalViewDate(new Date(calYear, i, 1)); setShowPicker(null); }}
+                  style={{
+                    padding: '7px 4px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                    fontSize: 11, fontWeight: isActive || isCurrent ? 700 : 500,
+                    background: isActive ? 'var(--accent)' : isCurrent ? 'var(--accent-soft)' : 'transparent',
+                    color: isActive ? 'white' : isCurrent ? 'var(--accent)' : 'var(--text)',
+                    transition: 'all 0.12s',
+                    boxShadow: isActive ? '0 0 8px rgba(59,130,246,0.4)' : 'none',
+                  }}
+                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = isCurrent ? 'var(--accent-soft)' : 'transparent'; }}>
+                  {m}
+                </button>
+              );
+            })}
+          </div>
+          {!isCurrentMonth && (
+            <button type="button" data-testid="month-today-shortcut"
+              onClick={() => { setCalViewDate(new Date()); setShowPicker(null); }}
+              style={{
+                width: '100%', marginTop: 6, padding: '5px 0', borderRadius: 6,
+                border: '1px solid var(--border)', background: 'transparent',
+                color: 'var(--accent)', fontSize: 10, fontWeight: 600, cursor: 'pointer',
+                transition: 'all 0.15s'
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--accent-soft)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+              Jump to Today
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Year Picker Popover */}
+      {showPicker === 'year' && (
+        <div data-testid="year-grid-popover" style={{
+          position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)',
+          marginTop: 6, zIndex: 100, padding: 10, borderRadius: 12,
+          background: 'var(--surface)', border: '1px solid var(--border)',
+          backdropFilter: 'blur(20px)', boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
+          minWidth: 180, maxHeight: 220, overflowY: 'auto'
+        }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+            {yearRange.map(y => {
+              const isActive = calYear === y;
+              const isCurrent = currentYear === y;
+              return (
+                <button key={y} data-testid={`year-opt-${y}`} type="button"
+                  onClick={() => { setCalViewDate(new Date(y, calMo, 1)); setShowPicker(null); }}
+                  style={{
+                    padding: '7px 4px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                    fontSize: 11, fontWeight: isActive || isCurrent ? 700 : 500,
+                    background: isActive ? 'var(--accent)' : isCurrent ? 'var(--accent-soft)' : 'transparent',
+                    color: isActive ? 'white' : isCurrent ? 'var(--accent)' : 'var(--text)',
+                    transition: 'all 0.12s',
+                    boxShadow: isActive ? '0 0 8px rgba(59,130,246,0.4)' : 'none',
+                  }}
+                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = isCurrent ? 'var(--accent-soft)' : 'transparent'; }}>
+                  {y}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DatePickerDropdown({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const [viewDate, setViewDate] = useState(() => {
@@ -1816,10 +1923,17 @@ function DatePickerDropdown({ value, onChange }) {
       <button type="button" data-testid="task-due-date-input" onClick={() => setOpen(!open)}
         className="ec-input" style={{
           width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center',
-          justifyContent: 'space-between', color: value ? 'var(--text)' : 'var(--text-muted)'
+          justifyContent: 'space-between', color: value ? 'var(--text)' : 'var(--text-muted)',
+          paddingRight: 36, position: 'relative'
         }}>
         <span>{displayText}</span>
-        <CalendarDays size={13} style={{ opacity: 0.5, flexShrink: 0 }} />
+        <CalendarDays size={15} style={{
+          position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
+          color: '#3B82F6', cursor: 'pointer', transition: 'all 0.2s',
+          filter: 'drop-shadow(0 0 3px rgba(59,130,246,0.3))'
+        }}
+        onMouseEnter={e => e.currentTarget.style.filter = 'drop-shadow(0 0 8px rgba(59,130,246,0.6))'}
+        onMouseLeave={e => e.currentTarget.style.filter = 'drop-shadow(0 0 3px rgba(59,130,246,0.3))'} />
       </button>
       {open && (
         <div style={{
@@ -2495,11 +2609,11 @@ function AddBudgetModal({ bf, onSubmit, onCancel }) {
           <FI l="Description" v={local.description} s={v => setLocal({...local, description: v})} r tid="budget-description-input" />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <FI l="Estimated ($)" v={local.estimated_cost} s={v => setLocal({...local, estimated_cost: parseFloat(v) || 0})} t="number" tid="budget-estimated-input" />
-          <FI l="Actual ($)" v={local.actual_cost} s={v => setLocal({...local, actual_cost: parseFloat(v) || 0})} t="number" tid="budget-actual-input" />
+          <FI l="Estimated" v={local.estimated_cost} s={v => setLocal({...local, estimated_cost: parseFloat(v) || 0})} t="number" tid="budget-estimated-input" />
+          <FI l="Actual" v={local.actual_cost} s={v => setLocal({...local, actual_cost: parseFloat(v) || 0})} t="number" tid="budget-actual-input" />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <FI l="Amount Paid ($)" v={local.amount_paid} s={v => setLocal({...local, amount_paid: parseFloat(v) || 0})} t="number" tid="budget-paid-input" />
+          <FI l="Amount Paid" v={local.amount_paid} s={v => setLocal({...local, amount_paid: parseFloat(v) || 0})} t="number" tid="budget-paid-input" />
           <FS l="Payment Method" v={local.payment_method} s={v => setLocal({...local, payment_method: v})} opts={PAYMENT_METHODS} tid="budget-payment-method-select" />
         </div>
       </div>
