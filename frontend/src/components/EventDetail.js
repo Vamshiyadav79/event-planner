@@ -988,7 +988,7 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
     const actual = item.actual_cost || 0;
     if (actual === 0) return 'ec-badge-gray';
     if (paid >= actual) return 'ec-badge-green';
-    if (paid >= actual * 0.5) return 'ec-badge-yellow';
+    if (paid > 0) return 'ec-badge-yellow';
     return 'ec-badge-red';
   };
 
@@ -997,7 +997,7 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
     const actual = item.actual_cost || 0;
     if (actual === 0) return 'N/A';
     if (paid >= actual) return 'Paid';
-    if (paid >= actual * 0.5) return 'Partial';
+    if (paid > 0) return 'Partial';
     return 'Unpaid';
   };
 
@@ -1094,11 +1094,9 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
                         onBlur={e => patchBudget(item.item_id, { actual_cost: parseFloat(e.target.value) || 0 })} />
                     ) : <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
                         onClick={() => setEditingBudget(item.item_id)}>{fmt(item.actual_cost || 0)}</span>}</td>
-                    <td>{isEditing ? (
-                      <input className="ec-inline-edit" type="number" defaultValue={item.amount_paid || 0} style={{ width: 90 }}
-                        onBlur={e => patchBudget(item.item_id, { amount_paid: parseFloat(e.target.value) || 0 })} />
-                    ) : <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, cursor: 'pointer' }}
-                        onClick={() => setEditingBudget(item.item_id)}>{fmt(item.amount_paid || 0)}</span>}</td>
+                    <td>
+                      <PaidCell item={item} patchBudget={patchBudget} fmt={fmt} />
+                    </td>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: itemRemaining > 0 ? 'var(--error)' : 'var(--success)' }}>
                       {fmt(itemRemaining)}
                     </td>
@@ -1111,15 +1109,14 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
                     <td><span data-testid={`budget-status-${item.item_id}`}
                       className={`ec-badge ${getBadgeColor(item)}`}
                       style={{ cursor: 'pointer', userSelect: 'none' }}
-                      title="Click to toggle status"
+                      title={getBadgeLabel(item) !== 'Paid' && (item.actual_cost || 0) > 0 ? 'Click to mark as fully paid' : undefined}
                       onClick={() => {
                         const label = getBadgeLabel(item);
-                        if (label === 'Unpaid' || label === 'N/A') {
-                          patchBudget(item.item_id, { amount_paid: Math.round((item.actual_cost || 0) * 0.5) });
-                        } else if (label === 'Partial') {
-                          patchBudget(item.item_id, { amount_paid: item.actual_cost || 0 });
-                        } else {
-                          patchBudget(item.item_id, { amount_paid: 0 });
+                        const actual = item.actual_cost || 0;
+                        if (actual === 0) return;
+                        if (label === 'Paid') return;
+                        if (window.confirm(`Mark as fully paid? This will set Paid to ${fmt(actual)}.`)) {
+                          patchBudget(item.item_id, { amount_paid: actual });
                         }
                       }}>{getBadgeLabel(item)}</span></td>
                     <td>
@@ -1143,6 +1140,57 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
     </div>
   );
 }
+
+/* ── Inline Paid Cell with Overpayment Protection ── */
+function PaidCell({ item, patchBudget, fmt }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState(false);
+  const actual = item.actual_cost || 0;
+
+  const startEdit = () => { setValue(item.amount_paid || 0); setError(false); setEditing(true); };
+
+  const save = () => {
+    const num = parseFloat(value) || 0;
+    if (num > actual && actual > 0) { setError(true); return; }
+    patchBudget(item.item_id, { amount_paid: Math.max(0, num) });
+    setEditing(false); setError(false);
+  };
+
+  if (editing) {
+    return (
+      <div style={{ position: 'relative' }}>
+        <input data-testid={`paid-input-${item.item_id}`}
+          className="ec-inline-edit" type="number" min="0" step="any" autoFocus
+          value={value} onChange={e => { setValue(e.target.value); setError(parseFloat(e.target.value) > actual && actual > 0); }}
+          onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setEditing(false); setError(false); } }}
+          onBlur={save}
+          style={{
+            width: 100, fontFamily: 'var(--font-mono)', fontSize: 13,
+            borderColor: error ? 'var(--error)' : undefined,
+            boxShadow: error ? '0 0 0 2px rgba(239,68,68,0.2)' : undefined,
+          }} />
+        {error && (
+          <div data-testid={`paid-error-${item.item_id}`} style={{
+            position: 'absolute', top: '100%', left: 0, marginTop: 2, zIndex: 10,
+            background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6,
+            padding: '4px 8px', fontSize: 10, color: '#dc2626', whiteSpace: 'nowrap',
+            fontWeight: 500,
+          }}>
+            Cannot pay more than the actual cost
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <span data-testid={`paid-display-${item.item_id}`}
+      style={{ fontFamily: 'var(--font-mono)', fontSize: 13, cursor: 'pointer' }}
+      onClick={startEdit}>{fmt(item.amount_paid || 0)}</span>
+  );
+}
+
 
 /* ═══════════════════════════════════════════════════
    GUESTS TAB (Unlimited dependents, meal dropdown, phone, auto-save, chevron expand)
