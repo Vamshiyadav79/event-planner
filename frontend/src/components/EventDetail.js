@@ -1108,7 +1108,20 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
                         {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m || 'None'}</option>)}
                       </select>
                     ) : <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.payment_method || '-'}</span>}</td>
-                    <td><span className={`ec-badge ${getBadgeColor(item)}`}>{getBadgeLabel(item)}</span></td>
+                    <td><span data-testid={`budget-status-${item.item_id}`}
+                      className={`ec-badge ${getBadgeColor(item)}`}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      title="Click to toggle status"
+                      onClick={() => {
+                        const label = getBadgeLabel(item);
+                        if (label === 'Unpaid' || label === 'N/A') {
+                          patchBudget(item.item_id, { amount_paid: Math.round((item.actual_cost || 0) * 0.5) });
+                        } else if (label === 'Partial') {
+                          patchBudget(item.item_id, { amount_paid: item.actual_cost || 0 });
+                        } else {
+                          patchBudget(item.item_id, { amount_paid: 0 });
+                        }
+                      }}>{getBadgeLabel(item)}</span></td>
                     <td>
                       <div style={{ display: 'flex', gap: 4 }}>
                         <button data-testid={`edit-budget-${item.item_id}`}
