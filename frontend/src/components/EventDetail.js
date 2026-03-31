@@ -1749,6 +1749,112 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
 /* ═══════════════════════════════════════════════════
    ADD TASK MODAL (Premium with auto-focus + AI Reminder toggle)
    ═══════════════════════════════════════════════════ */
+function DatePickerDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [viewDate, setViewDate] = useState(() => {
+    if (value) return new Date(value + 'T00:00:00');
+    return new Date();
+  });
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = new Date(year, month, 1).getDay();
+  const today = new Date();
+
+  const prevMonth = () => setViewDate(new Date(year, month - 1, 1));
+  const nextMonth = () => setViewDate(new Date(year, month + 1, 1));
+
+  const selectDay = (day) => {
+    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    onChange(dateStr);
+    setOpen(false);
+  };
+
+  const displayText = value
+    ? new Date(value + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    : 'Select date';
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" data-testid="task-due-date-input" onClick={() => setOpen(!open)}
+        className="ec-input" style={{
+          width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center',
+          justifyContent: 'space-between', color: value ? 'var(--text)' : 'var(--text-muted)'
+        }}>
+        <span>{displayText}</span>
+        <CalendarDays size={13} style={{ opacity: 0.5, flexShrink: 0 }} />
+      </button>
+      {open && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, zIndex: 999,
+          background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12,
+          boxShadow: '0 12px 32px rgba(0,0,0,0.4)', padding: 12, backdropFilter: 'blur(16px)',
+          minWidth: 240
+        }}>
+          {/* Month nav */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <button type="button" onClick={prevMonth}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>
+              <ChevronDown size={14} style={{ transform: 'rotate(90deg)' }} />
+            </button>
+            <span style={{ fontSize: 12, fontWeight: 700 }}>
+              {new Date(year, month).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            </span>
+            <button type="button" onClick={nextMonth}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>
+              <ChevronDown size={14} style={{ transform: 'rotate(-90deg)' }} />
+            </button>
+          </div>
+          {/* Day headers */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 1, textAlign: 'center' }}>
+            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
+              <span key={d} style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 600, padding: 3 }}>{d}</span>
+            ))}
+            {Array.from({ length: firstDay }, (_, i) => <span key={`e-${i}`} />)}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const day = i + 1;
+              const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              const isSelected = value === dateStr;
+              const isToday = today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+              return (
+                <button key={day} type="button" onClick={() => selectDay(day)}
+                  style={{
+                    fontSize: 11, padding: '5px 0', borderRadius: 6, border: 'none', cursor: 'pointer',
+                    fontWeight: isSelected || isToday ? 700 : 400,
+                    background: isSelected ? 'var(--accent)' : isToday ? 'var(--accent-soft)' : 'transparent',
+                    color: isSelected ? 'white' : isToday ? 'var(--accent)' : 'var(--text)',
+                    transition: 'all 0.12s'
+                  }}>{day}</button>
+              );
+            })}
+          </div>
+          {/* Clear + Today shortcuts */}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+            <button type="button" onClick={() => { const t = new Date(); selectDay(t.getDate()); setViewDate(t); }}
+              style={{ flex: 1, fontSize: 10, fontWeight: 600, padding: '5px 0', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--accent)', cursor: 'pointer' }}>
+              Today
+            </button>
+            {value && (
+              <button type="button" onClick={() => { onChange(''); setOpen(false); }}
+                style={{ flex: 1, fontSize: 10, fontWeight: 600, padding: '5px 0', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AddTaskModal({ tf, setTf, onSubmit, onCancel }) {
   const titleRef = useRef(null);
   const [local, setLocal] = useState({ ...tf });
@@ -1790,8 +1896,7 @@ function AddTaskModal({ tf, setTf, onSubmit, onCancel }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <label className="ec-label">Due Date</label>
-            <input data-testid="task-due-date-input" className="ec-input" type="date" value={local.due_date}
-              onChange={e => setLocal({...local, due_date: e.target.value})} />
+            <DatePickerDropdown value={local.due_date} onChange={(d) => setLocal({...local, due_date: d})} />
           </div>
           <div>
             <label className="ec-label">Priority</label>
