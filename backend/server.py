@@ -706,16 +706,76 @@ async def ai_chat(data: AIRequest, user=Depends(get_user_from_header)):
             event = db.events.find_one({"event_id": data.event_id, "user_id": user["user_id"]}, {"_id": 0})
             if event:
                 vendors = list(db.vendors.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-                budget = list(db.budget_items.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-                guests_count = db.guests.count_documents({"event_id": data.event_id})
-                confirmed = db.guests.count_documents({"event_id": data.event_id, "rsvp_status": "confirmed"})
+                budget_items = list(db.budget_items.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
+                guests = list(db.guests.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
                 tasks = list(db.tasks.find({"event_id": data.event_id}, {"_id": 0, "user_id": 0}))
-                context = f"\nEvent: {event.get('title')} ({event.get('event_type')})\nDate: {event.get('date')}\nLocation: {event.get('location')}\nBudget: ${event.get('budget_total', 0)}\nGuests: {guests_count} total, {confirmed} confirmed\nVendors: {len(vendors)}\nTasks: {len(tasks)} ({sum(1 for t in tasks if t.get('status')=='completed')} done)\n"
+
+                total_estimated = sum(b.get("estimated_cost", 0) for b in budget_items)
+                total_actual = sum(b.get("actual_cost", 0) for b in budget_items)
+                total_paid = sum(b.get("amount_paid", 0) for b in budget_items)
+                budget_cap = event.get("budget_total", 0)
+                remaining = budget_cap - total_actual
+
+                guest_count = len(guests)
+                confirmed = sum(1 for g in guests if g.get("rsvp_status") == "confirmed")
+                declined = sum(1 for g in guests if g.get("rsvp_status") == "declined")
+                pending_guests = sum(1 for g in guests if g.get("rsvp_status") == "pending")
+
+                pending_tasks = [t for t in tasks if t.get("status") != "completed"]
+                pending_tasks.sort(key=lambda t: t.get("due_date", "9999"))
+                upcoming_3 = pending_tasks[:3]
+
+                vendor_summary = ", ".join([f"{v.get('name')} ({v.get('category')}, {v.get('status')}, cost: {v.get('cost', 0)})" for v in vendors[:10]]) if vendors else "None added yet"
+                guest_list_summary = ", ".join([f"{g.get('name')} ({g.get('rsvp_status')})" for g in guests[:15]]) if guests else "None added yet"
+                task_summary = "\n".join([f"  - {t.get('title')} (due: {t.get('due_date', 'no date')}, priority: {t.get('priority', 'medium')}, assigned: {t.get('assigned_to', 'unassigned')})" for t in upcoming_3]) if upcoming_3 else "  No upcoming tasks"
+
+                context = f"""
+
+=== CURRENT EVENT CONTEXT ===
+Event: {event.get('title')} ({event.get('event_type')})
+Date: {event.get('date')}
+Location: {event.get('location', 'Not set')}
+
+Budget Summary:
+  Total Budget: {budget_cap}
+  Estimated Costs: {total_estimated}
+  Actual Spent: {total_actual}
+  Amount Paid: {total_paid}
+  Remaining: {remaining}
+  Budget Items: {len(budget_items)}
+
+Guest Status:
+  Total Invited: {guest_count}
+  Confirmed: {confirmed}
+  Declined: {declined}
+  Pending RSVP: {pending_guests}
+
+Vendors ({len(vendors)}): {vendor_summary}
+
+Next 3 Upcoming Tasks:
+{task_summary}
+
+All Guests: {guest_list_summary}
+=== END CONTEXT ===
+"""
+
+        system_prompt = f"""You are EventCraft AI, an elite Event Planning Assistant. You have deep expertise in event coordination, vendor management, budget optimization, timeline planning, guest logistics, and creative event design.
+
+STRICT RULES:
+1. You must ONLY answer questions related to event planning, coordination, budgeting, vendor management, guest management, timelines, and related professional topics.
+2. You must NEVER answer questions about coding, programming, LeetCode, algorithms, software engineering, or any non-event topics.
+3. If asked about non-event topics, politely decline: "I specialize exclusively in event planning. How can I help with your event instead?"
+4. Always reference the current event data when answering questions about budget, guests, tasks, or vendors.
+5. Be concise, actionable, and professional. Use bullet points for lists.
+6. When discussing money, use the exact numbers from the context.
+7. When asked about specific guests or vendors, search the provided data.
+{context}"""
+
         session_id = f"event_assistant_{user['user_id']}_{data.event_id or 'general'}"
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
             session_id=session_id,
-            system_message=f"You are EventCraft AI, an expert event planning assistant. You help with venue selection, vendor coordination, budget optimization, timeline management, guest logistics, and creative event ideas. Be concise, actionable, and professional. Use bullet points for lists.{context}"
+            system_message=system_prompt
         ).with_model("gemini", "gemini-3-flash-preview")
         msg = UserMessage(text=data.message)
         response = await chat.send_message(msg)
