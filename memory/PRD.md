@@ -22,7 +22,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 7. Guest Management (Interactive) - Unlimited dependents, MealCombo (presets + custom), Phone + WhatsApp, auto-save, chevron expand, RSVP on dependents
 8. Seating Planner - Batch creation, shape toggles, search-and-assign
 9. **Timeline/Tasks (Overhauled + Polished)** - Elite Calendar Navigation, Task Status donut, Focus Mode
-10. **Global Currency System** - CurrencyContext with 7 currencies, `Intl.NumberFormat`
+10. **Global Currency System** - CurrencyContext with 7 currencies, `Intl.NumberFormat`, per-event `event_currency` field
 11. **Client Portal (Luxury Overhaul)** - PUBLIC route `/portal/:token`:
     - Luxury dark glassmorphism theme with gradient orbs
     - Animated countdown timer (days/hours/min/sec)
@@ -41,6 +41,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 16. Dark Mode - Space Slate + neon blue
 17. Geist Sans Font
 18. Auth Recovery - Forgot Password, Reset Password, Magic Link via Resend
+19. **Budget Input & Currency Refactor** - Fixed zero-prefix bug (empty string state), inline currency picker in Create/Edit forms (USD/EUR/GBP/INR/CAD/AUD/AED), per-event `event_currency` in DB, inline editable Total Budget on Overview & Budget tabs (Enter to save), Enter/Esc keyboard handling on Create Event modal
 
 ### MOCKED: AI Reminder toggle sets flag in DB but actual 24h email cron not built yet
 
@@ -57,6 +58,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_13: Backend 15/15, Frontend 14/14 100% (Auth Recovery flows)
 - iteration_14: Backend 10/10, Frontend 12/13 96% (AI Assistant deep integration)
 - iteration_15: Backend 19/19, Frontend 100% (Client Portal luxury overhaul - security, toggles, password gate, progress rings)
+- iteration_16: Backend 10/10, Frontend 100% (Budget input fix, per-event currency, inline budget edit, currency formatting across Vendors/Budget/Overview/Portal)
 
 ## Key Files
 - `/app/backend/server.py` - All backend routes
