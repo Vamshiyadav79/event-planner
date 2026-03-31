@@ -20,7 +20,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 6. Budget Management (Interactive) - 4 summary cards, inline editing, payment method, color-coded badges
 7. Guest Management (Interactive) - Unlimited dependents, MealCombo (presets + custom), Phone + WhatsApp, auto-save, chevron expand, RSVP on dependents
 8. Seating Planner - Batch creation, shape toggles, search-and-assign
-9. **Timeline/Tasks (Overhauled)** - 2-column layout (task list + planning sidebar), neon blue animated progress bar, responsibility badges (Assigned To persists), clickable priority pill badges (cycle Low/Medium/High/Urgent), inline editing of title/due date, Mini-Calendar highlighting due dates, Task Status donut, Focus Mode (next 48h), Premium Add Task modal (auto-focus, segmented priority, AI Reminder toggle)
+9. **Timeline/Tasks (Overhauled + Polished)** - 2-column layout (task list + unified Glassmorphism sidebar), neon blue animated progress bar, responsibility badges with truncation (max 120px), clickable priority pill badges (cycle Low/Medium/High/Urgent), inline editing of title/due date, **Interactive Calendar** (click dates to filter tasks, priority-colored dots, "Show All" reset button), Task Status donut, Focus Mode (next 48h, urgent/high priority first), **Fixed Add Task modal** (local state for inputs — no focus jump bug, auto-focus on mount only, segmented priority, AI Reminder toggle)
 10. Client Portal (Pro) - Magic Links
 11. Smart-Nudge (Pro) - Email reminders
 12. AI Assistant (Pro) - Gemini 3 Flash
@@ -37,6 +37,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_6: Backend 94%, Frontend 100% (guest overhaul)
 - iteration_7: Frontend 22/22 100% (overview command center)
 - iteration_8: Backend 100%, Frontend 20/20 100% (timeline overhaul)
+- iteration_9: Frontend 12/12 100% (modal focus fix, interactive calendar, sidebar unification, truncation)
 
 ## Prioritized Backlog
 ### P1
