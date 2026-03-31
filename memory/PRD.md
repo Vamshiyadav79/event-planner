@@ -42,6 +42,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_10: Frontend 11/11 100% (calendar month navigation, today shortcut, quick-add, hover effects, filter persistence)
 - iteration_11: Frontend 22/22 100% (ALL modal focus-jump fixes: Vendor/Table/Budget/Guest, calendar year+month dropdowns, filter persistence)
 - iteration_12: Backend 8/8, Frontend 14/14 100% (Elite Calendar NavPopover, Date Picker icon, Global Currency System with Intl.NumberFormat, 7 currencies, persistence)
+- iteration_13: Backend 15/15, Frontend 14/14 100% (Forgot Password, Magic Link sign-in, Password Reset, success confirmation UI, all auth flows)
 
 ## Prioritized Backlog
 ### P1
