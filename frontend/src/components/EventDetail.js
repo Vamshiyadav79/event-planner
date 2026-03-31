@@ -412,7 +412,7 @@ export default function EventDetail() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <label className="ec-label" style={{ margin: 0 }}>Additional Guests</label>
                   <button type="button" data-testid="add-dependent-btn"
-                    onClick={() => setGf({...gf, dependents: [...gf.dependents, { name: '', meal_preference: '' }]})}
+                    onClick={() => setGf({...gf, dependents: [...gf.dependents, { name: '', meal_preference: '', rsvp_status: 'pending' }]})}
                     style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: '1px dashed var(--accent)', borderRadius: 6, padding: '3px 10px', fontSize: 11, color: 'var(--accent)', cursor: 'pointer' }}>
                     <UserPlus size={11} /> Add Guest
                   </button>
@@ -1109,7 +1109,7 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
 
   // Add a new dependent to a guest
   const addDependent = (guestId, currentDeps) => {
-    const deps = [...(currentDeps || []), { name: '', meal_preference: '' }];
+    const deps = [...(currentDeps || []), { name: '', meal_preference: '', rsvp_status: 'pending' }];
     patchGuest(guestId, { dependents: deps, plus_one: true });
   };
 
@@ -1305,7 +1305,16 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
                               onBlur={e => updateDependent(g.guest_id, deps, idx, 'name', e.target.value)} />
                           </div>
                         </td>
-                        <td colSpan={2} style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{idx + 1} of {g.name}</td>
+                        <td style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{idx + 1} of {g.name}</td>
+                        <td>
+                          <select data-testid={`dep-rsvp-${g.guest_id}-${idx}`}
+                            className={`ec-badge ${RSVP_COLORS[dep.rsvp_status] || 'ec-badge-gray'}`}
+                            value={dep.rsvp_status || 'pending'}
+                            onChange={e => updateDependent(g.guest_id, deps, idx, 'rsvp_status', e.target.value)}
+                            style={{ cursor: 'pointer', border: 'none', outline: 'none', appearance: 'auto', paddingRight: 4 }}>
+                            {RSVP_OPTIONS.map(o => <option key={o} value={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</option>)}
+                          </select>
+                        </td>
                         <td>
                           <MealCombo value={dep.meal_preference || ''}
                             onChange={v => updateDependent(g.guest_id, deps, idx, 'meal_preference', v)} />
