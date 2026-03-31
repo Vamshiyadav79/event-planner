@@ -1,7 +1,7 @@
 # EventCraft - Product Requirements Document
 
 ## Problem Statement
-Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorphism design, advanced interactive features, and strict access logic. Tech stack: React + FastAPI + MongoDB + Supabase Auth (keys) + Emergent LLM (Gemini 3 Flash) + Resend emails.
+Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorphism design, advanced interactive features, and strict access logic.
 
 ## Core Architecture
 - **Backend**: FastAPI (`/app/backend/server.py`) - all routes, MongoDB collections
@@ -9,51 +9,50 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - **Auth**: JWT-based with MongoDB users, Supabase keys in env
 - **AI**: Gemini 3 Flash via Emergent LLM Key
 - **Email**: Resend for nudge/reminder emails
-- **Database**: MongoDB (events, guests, budget_items, seating, tasks, vendors, etc.)
+- **Database**: MongoDB
 
-## What's Been Implemented
+## Completed Features (as of March 31, 2026)
+1. Full Auth System - JWT, tier-based access
+2. Events CRUD
+3. Dashboard (Glassmorphism) - KPI cards, Progress Rings, milestone sidebar, AI assistant
+4. Event Overview Command Center - Countdown timer, 4 KPI progress gauges, Budget Donut Chart, Activity Feed, Milestones, Quick Actions
+5. Vendor Management (Interactive) - 5-status dropdown, Saved Vendors autofill, Budget Sync, Mail icon, inline edit
+6. Budget Management (Interactive) - 4 summary cards, inline editing, payment method, color-coded badges
+7. Guest Management (Interactive) - Unlimited dependents, MealCombo (presets + custom), Phone + WhatsApp, auto-save, chevron expand, RSVP on dependents
+8. Seating Planner - Batch creation, shape toggles, search-and-assign
+9. **Timeline/Tasks (Overhauled)** - 2-column layout (task list + planning sidebar), neon blue animated progress bar, responsibility badges (Assigned To persists), clickable priority pill badges (cycle Low/Medium/High/Urgent), inline editing of title/due date, Mini-Calendar highlighting due dates, Task Status donut, Focus Mode (next 48h), Premium Add Task modal (auto-focus, segmented priority, AI Reminder toggle)
+10. Client Portal (Pro) - Magic Links
+11. Smart-Nudge (Pro) - Email reminders
+12. AI Assistant (Pro) - Gemini 3 Flash
+13. Pricing Page
+14. Trial Gatekeeping - 14-day trial, Upgrade screen
+15. Dark Mode - Space Slate + neon blue
+16. Geist Sans Font
 
-### Completed Features (as of March 27, 2026)
-1. **Full Auth System** - Register/Login with JWT, tier-based access
-2. **Events CRUD** - Create, read, update, delete events
-3. **Dashboard (Glassmorphism)** - KPI cards with Progress Rings, filter tabs, search, milestone sidebar, AI assistant
-4. **Event Overview Command Center** - Countdown timer to event date, 4 KPI cards with animated circular progress gauges (Budget/Guests/Tasks/Seats), SVG Donut Chart for budget category breakdown (real data), Live Activity Feed sidebar (RSVP/vendor/task updates from real data), Next Milestones bar with days countdown, 3 Quick Action buttons (Invite Guests → modal, Log Expense → modal, Message Vendor → tab)
-5. **Vendor Management (Interactive)** - Dynamic 5-status dropdown, Search Saved Vendors autofill, Budget Sync, Mail icon, inline-editable Cost+Phone, Electric Blue hover
-6. **Budget Management (Interactive)** - 4 summary cards, inline editing, payment method dropdown, color-coded badges, category icons
-7. **Guest Management (Interactive)** - Unlimited dependents, Meal dropdown (6 options), Phone+WhatsApp icon, Auto-save on blur, Chevron expand/collapse, Notes/Allergies, editing row highlight
-8. **Seating Planner** - Batch table creation, segmented shape toggles, search-and-assign guests
-9. **Timeline/Tasks** - Priority-sorted, toggle complete, progress bar
-10. **Client Portal (Pro)** - Magic Links
-11. **Smart-Nudge (Pro)** - Email reminders
-12. **AI Assistant (Pro)** - Gemini 3 Flash
-13. **Pricing Page** - Starter ($9) vs Professional ($24)
-14. **Trial Gatekeeping** - 14-day trial, Upgrade screen
-15. **Dark Mode** - Space Slate with neon blue accents
-16. **Geist Sans Font** - Loaded via CDN, set as primary font
+### MOCKED: AI Reminder toggle sets flag in DB but actual 24h email cron not built yet
 
 ## Testing Status
 - iteration_4: Backend 27/27, Frontend 100% (budget/guests/seating)
 - iteration_5: Backend 14/14, Frontend 100% (vendor overhaul)
 - iteration_6: Backend 94%, Frontend 100% (guest overhaul)
 - iteration_7: Frontend 22/22 100% (overview command center)
+- iteration_8: Backend 100%, Frontend 20/20 100% (timeline overhaul)
 
 ## Prioritized Backlog
-### P1 - Upcoming
+### P1
 - Email verification block (Supabase email_confirmed_at)
+- AI Reminder cron job (send email 24h before deadline)
 
-### P2 - Future
-- Smart-Nudge cron/trigger refinement
-- Drag-and-drop for seating
-- server.py route splitting (~700 lines)
+### P2
+- Smart-Nudge cron automation
+- Drag-and-drop seating
+- server.py route splitting
 
 ## Key Files
-- `/app/backend/server.py` - All backend routes
-- `/app/frontend/src/components/EventDetail.js` - Interactive event views (overview, vendors, budget, guests, seating, timeline)
+- `/app/backend/server.py` - All backend routes (~710 lines)
+- `/app/frontend/src/components/EventDetail.js` - Interactive event views
 - `/app/frontend/src/components/Dashboard.js` - Glassmorphism dashboard
 - `/app/frontend/src/App.js` - Routing, auth context, trial gate
-- `/app/frontend/src/App.css` - Component styles
-- `/app/frontend/src/index.css` - CSS variables (Geist Sans)
-- `/app/frontend/public/index.html` - Font CDN links
 
 ## Credentials
 - Test user: test_smoke@example.com / Test1234
