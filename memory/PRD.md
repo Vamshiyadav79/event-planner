@@ -20,7 +20,8 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 6. Budget Management (Interactive) - 4 summary cards, inline editing, payment method, color-coded badges
 7. Guest Management (Interactive) - Unlimited dependents, MealCombo (presets + custom), Phone + WhatsApp, auto-save, chevron expand, RSVP on dependents
 8. Seating Planner - Batch creation, shape toggles, search-and-assign
-9. **Timeline/Tasks (Overhauled + Polished)** - 2-column layout (task list + unified Glassmorphism sidebar), neon blue animated progress bar, responsibility badges with truncation (max 120px), clickable priority pill badges (cycle Low/Medium/High/Urgent), inline editing of title/due date, **Interactive Calendar** (click dates to filter tasks, priority-colored dots, "Show All" reset button), Task Status donut, Focus Mode (next 48h, urgent/high priority first), **Fixed Add Task modal** (local state for inputs — no focus jump bug, auto-focus on mount only, segmented priority, AI Reminder toggle)
+9. **Timeline/Tasks (Overhauled + Polished)** - 2-column layout (task list + unified Glassmorphism sidebar), neon blue animated progress bar, responsibility badges with truncation (max 120px), clickable priority pill badges (cycle Low/Medium/High/Urgent), inline editing of title/due date, **Elite Calendar Navigation** (glassmorphism 3x4 month grid + scrollable year picker with hover effects, "Jump to Today" shortcut, click-outside-to-close), Task Status donut, Focus Mode (next 48h, urgent/high priority first), **Fixed Add Task modal** (local state for inputs — no focus jump bug, auto-focus on mount only, segmented priority, AI Reminder toggle, **Electric Blue calendar icon** in date picker with hover glow)
+10. **Global Currency System** - CurrencyContext with 7 currencies (USD/EUR/GBP/INR/CAD/AUD/AED), `Intl.NumberFormat` for locale-aware symbol placement, currency selector in Dashboard nav bar, persisted to backend via PATCH /api/auth/settings, all hardcoded $ replaced with dynamic `fmt()` across Dashboard/Budget/Vendors/Overview
 10. Client Portal (Pro) - Magic Links
 11. Smart-Nudge (Pro) - Email reminders
 12. AI Assistant (Pro) - Gemini 3 Flash
@@ -40,6 +41,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_9: Frontend 12/12 100% (modal focus fix, interactive calendar, sidebar unification, truncation)
 - iteration_10: Frontend 11/11 100% (calendar month navigation, today shortcut, quick-add, hover effects, filter persistence)
 - iteration_11: Frontend 22/22 100% (ALL modal focus-jump fixes: Vendor/Table/Budget/Guest, calendar year+month dropdowns, filter persistence)
+- iteration_12: Backend 8/8, Frontend 14/14 100% (Elite Calendar NavPopover, Date Picker icon, Global Currency System with Intl.NumberFormat, 7 currencies, persistence)
 
 ## Prioritized Backlog
 ### P1
