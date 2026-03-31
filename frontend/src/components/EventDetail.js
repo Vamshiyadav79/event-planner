@@ -350,6 +350,7 @@ export default function EventDetail() {
           {tab === 'timeline' && (
             <TimelineTab tasks={tasks} cT={cT} event={event} toggleTask={toggleTask} patchTask={patchTask}
               onAdd={() => setModal('task')}
+              onAddWithDate={(date) => { setTf(prev => ({ ...prev, due_date: date })); setModal('task'); }}
               onDelete={id => { api.del(`/api/events/${eventId}/tasks/${id}`); load(); }} />
           )}
 
@@ -1347,9 +1348,12 @@ function GuestsTab({ guests, cG, event, editingGuest, setEditingGuest, expandedG
 /* ═══════════════════════════════════════════════════
    TIMELINE TAB (2-column: task list + planning sidebar)
    ═══════════════════════════════════════════════════ */
-function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete }) {
+function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onAddWithDate, onDelete }) {
   const [editingTask, setEditingTask] = useState(null);
   const [filterDate, setFilterDate] = useState(null);
+  const [calViewDate, setCalViewDate] = useState(() => {
+    return event?.date ? new Date(event.date) : new Date();
+  });
   const now = new Date();
   const pct = tasks.length > 0 ? Math.round((cT / tasks.length) * 100) : 0;
 
@@ -1402,11 +1406,11 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
     taskDateMap[ds].push(t.priority || 'medium');
   });
   const taskDates = new Set(Object.keys(taskDateMap));
-  const calMonth = event?.date ? new Date(event.date) : now;
-  const calYear = calMonth.getFullYear();
-  const calMo = calMonth.getMonth();
+  const calYear = calViewDate.getFullYear();
+  const calMo = calViewDate.getMonth();
   const daysInMonth = new Date(calYear, calMo + 1, 0).getDate();
   const firstDay = new Date(calYear, calMo, 1).getDay();
+  const isCurrentMonth = now.getFullYear() === calYear && now.getMonth() === calMo;
 
   // Priority dot colors
   const dotColor = { urgent: 'var(--error)', high: '#f59e0b', medium: 'var(--accent)', low: 'var(--text-muted)' };
@@ -1468,10 +1472,17 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
               <div className="ec-glass" style={{ padding: 32, textAlign: 'center', borderRadius: 14 }}>
                 <CalendarDays size={28} style={{ color: 'var(--text-muted)', margin: '0 auto 10px' }} />
                 <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>No tasks on this date</p>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>Select another date or show all tasks</p>
-                <button onClick={() => setFilterDate(null)} className="ec-btn ec-btn-secondary" style={{ fontSize: 11 }}>
-                  Show All Tasks
-                </button>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14 }}>Select another date or show all tasks</p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                  <button onClick={() => setFilterDate(null)} className="ec-btn ec-btn-secondary" style={{ fontSize: 11 }}>
+                    Show All Tasks
+                  </button>
+                  <button data-testid="quick-add-task-btn"
+                    onClick={() => onAddWithDate(filterDate)}
+                    className="ec-btn ec-btn-primary" style={{ fontSize: 11 }}>
+                    <Plus size={12} /> Add Task for {new Date(filterDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                  </button>
+                </div>
               </div>
             ) : (
               <EmptyState icon={<CheckSquare size={32} />} title="No tasks yet" desc="Add tasks to build your event timeline." />
@@ -1597,24 +1608,65 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
 
         {/* RIGHT: Planning Insights Sidebar - Unified Glassmorphism Container */}
         <div className="ec-glass" data-testid="sidebar-container" style={{ borderRadius: 18, padding: 0, overflow: 'hidden' }}>
-          {/* Mini Calendar - Interactive */}
+          {/* Mini Calendar - Interactive with Month Navigation */}
           <div style={{ padding: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
               <CalendarDays size={14} color="var(--accent)" />
-              <h3 style={{ fontSize: 13, fontWeight: 700 }}>
+              <button data-testid="cal-prev-month"
+                onClick={() => setCalViewDate(new Date(calYear, calMo - 1, 1))}
+                title="Previous month"
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6,
+                  color: 'var(--text-muted)', display: 'flex', alignItems: 'center', transition: 'all 0.15s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.background = 'var(--accent-soft)'; }}
+                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'none'; }}>
+                <ChevronDown size={14} style={{ transform: 'rotate(90deg)' }} />
+              </button>
+              <h3 data-testid="cal-month-label"
+                onClick={() => setCalViewDate(new Date())}
+                title="Click to jump to today"
+                style={{ fontSize: 13, fontWeight: 700, cursor: 'pointer', flex: 1, textAlign: 'center', transition: 'color 0.15s' }}
+                onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)'; }}
+                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text)'; }}>
                 {new Date(calYear, calMo).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               </h3>
+              <button data-testid="cal-next-month"
+                onClick={() => setCalViewDate(new Date(calYear, calMo + 1, 1))}
+                title="Next month"
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6,
+                  color: 'var(--text-muted)', display: 'flex', alignItems: 'center', transition: 'all 0.15s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.background = 'var(--accent-soft)'; }}
+                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'none'; }}>
+                <ChevronDown size={14} style={{ transform: 'rotate(-90deg)' }} />
+              </button>
               {filterDate && (
                 <button data-testid="cal-reset-btn" onClick={() => setFilterDate(null)}
                   title="Clear date filter"
                   style={{
-                    marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer',
+                    background: 'none', border: 'none', cursor: 'pointer',
                     color: 'var(--accent)', fontSize: 10, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3
                   }}>
                   <X size={10} /> Reset
                 </button>
               )}
             </div>
+            {/* Today shortcut - only show when not viewing current month */}
+            {!isCurrentMonth && (
+              <button data-testid="cal-today-btn"
+                onClick={() => setCalViewDate(new Date())}
+                style={{
+                  width: '100%', fontSize: 10, fontWeight: 600, padding: '4px 0', marginBottom: 8,
+                  borderRadius: 6, border: '1px solid var(--border)', background: 'transparent',
+                  color: 'var(--accent)', cursor: 'pointer', transition: 'all 0.15s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent-soft)'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}>
+                Back to Today
+              </button>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center' }}>
               {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
                 <span key={d} style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 600, padding: 3 }}>{d}</span>
