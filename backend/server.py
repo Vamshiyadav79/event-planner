@@ -109,6 +109,7 @@ class TaskCreate(BaseModel):
     priority: str = "medium"
     status: str = "pending"
     assigned_to: str = ""
+    ai_reminder: bool = False
 
 class SeatingCreate(BaseModel):
     table_name: str
@@ -422,6 +423,22 @@ def create_task(event_id: str, data: TaskCreate, user=Depends(get_user_from_head
 @app.put("/api/events/{event_id}/tasks/{task_id}")
 def update_task(event_id: str, task_id: str, data: TaskCreate, user=Depends(get_user_from_header)):
     r = db.tasks.update_one({"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": data.dict()})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return db.tasks.find_one({"task_id": task_id}, {"_id": 0})
+
+@app.patch("/api/events/{event_id}/tasks/{task_id}")
+async def patch_task(event_id: str, task_id: str, request: Request, user=Depends(get_user_from_header)):
+    import json
+    raw = await request.body()
+    body = json.loads(raw) if raw else {}
+    if not body:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    allowed = {"title", "description", "due_date", "priority", "status", "assigned_to", "ai_reminder"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields")
+    r = db.tasks.update_one({"task_id": task_id, "event_id": event_id, "user_id": user["user_id"]}, {"$set": updates})
     if r.matched_count == 0:
         raise HTTPException(status_code=404, detail="Task not found")
     return db.tasks.find_one({"task_id": task_id}, {"_id": 0})
