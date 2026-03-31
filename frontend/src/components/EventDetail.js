@@ -1630,13 +1630,13 @@ function TimelineTab({ tasks, cT, event, toggleTask, patchTask, onAdd, onDelete 
                 const topPriority = hasTask ? getTopPriority(priorities) : null;
                 return (
                   <button key={day} data-testid={`cal-day-${day}`}
-                    onClick={() => hasTask ? setFilterDate(isSelected ? null : dateStr) : null}
+                    onClick={() => setFilterDate(isSelected ? null : dateStr)}
                     style={{
                       fontSize: 11, padding: '4px 0', borderRadius: 6, fontWeight: hasTask || isToday ? 700 : 400,
                       background: isSelected ? 'var(--accent)' : isToday ? 'var(--accent)' : 'transparent',
                       color: isSelected || isToday ? 'white' : hasTask ? 'var(--accent)' : 'var(--text)',
                       border: isSelected && !isToday ? '1.5px solid var(--accent)' : 'none',
-                      cursor: hasTask ? 'pointer' : 'default',
+                      cursor: 'pointer',
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1,
                       transition: 'all 0.15s', position: 'relative',
                       boxShadow: isSelected ? '0 0 8px rgba(59,130,246,0.4)' : 'none',
