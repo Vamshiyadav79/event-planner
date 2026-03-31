@@ -34,7 +34,7 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
     - Planner controls: PortalTab.js with toggles, password, sharing (Copy/WhatsApp/Email), live view analytics
     - Pro-tier gating: Starter users see blurred upgrade teaser
     - Backend security: data stripped from response when toggled off
-12. Smart-Nudge (Pro) - Email reminders
+12. **Smart-Nudge (Pro) Automation Overhaul** - Recurrence rules (Send Once / Every 3 Days / Weekly until Response), AI Personalize button (Gemini 3 Flash generates context-aware message with event date for urgency), Target Audience Preview (shows specific pending guests/vendors with emails, checkbox selection), Nudge History & Analytics table (Recipient, Type, Date, Recurrence, Status with auto-detection of responded recipients), Cancel recurring nudge, Electric Blue send button, gold Pro badge, glassmorphism form
 13. AI Assistant (Pro) - Gemini 3 Flash, global floating panel
 14. Pricing Page
 15. Trial Gatekeeping - 14-day trial, Upgrade screen
@@ -59,11 +59,13 @@ Full-stack Event Planning application ("EventCraft") with a "Boutique" Glassmorp
 - iteration_14: Backend 10/10, Frontend 12/13 96% (AI Assistant deep integration)
 - iteration_15: Backend 19/19, Frontend 100% (Client Portal luxury overhaul - security, toggles, password gate, progress rings)
 - iteration_16: Backend 10/10, Frontend 100% (Budget input fix, per-event currency, inline budget edit, currency formatting across Vendors/Budget/Overview/Portal)
+- iteration_17: Backend 11/11, Frontend 100% (Smart-Nudge automation overhaul - recurrence, AI personalize, target audience, nudge history, cancel recurring)
 
 ## Key Files
 - `/app/backend/server.py` - All backend routes
 - `/app/frontend/src/components/EventDetail.js` - Interactive event views (tabs)
 - `/app/frontend/src/components/ClientPortal.js` - Luxury public portal view
+- `/app/frontend/src/components/NudgeTab.js` - Smart-Nudge automation controls (extracted from EventDetail.js)
 - `/app/frontend/src/components/PortalTab.js` - Planner controls for portal (extracted from EventDetail.js)
 - `/app/frontend/src/components/Dashboard.js` - Glassmorphism dashboard
 - `/app/frontend/src/components/AIAssistant.js` - Global floating AI chat
