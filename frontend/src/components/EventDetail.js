@@ -4,6 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../App';
 import { useCurrency, CURRENCIES } from './CurrencyContext';
 import { motion, AnimatePresence } from 'framer-motion';
+import PortalTab from './PortalTab';
 import {
   ArrowLeft, LayoutDashboard, Users, DollarSign, CheckSquare,
   Armchair, Plus, Trash2, Edit3, Save, X, Clock, MapPin,
@@ -73,7 +74,6 @@ export default function EventDetail() {
   const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '', ai_reminder: false });
   const [sf, setSf] = useState({ table_name: '', capacity: 8, shape: 'round', quantity: 1, guests: [], notes: '' });
-  const [mlEmail, setMlEmail] = useState('');
   const loadSavedVendors = async () => {
     try { const sv = await api.get('/api/vendors/saved'); setSavedVendors(sv); } catch {}
   };
@@ -229,8 +229,8 @@ export default function EventDetail() {
 
   const generateMagicLink = async () => {
     try {
-      await api.post(`/api/events/${eventId}/magic-link`, { event_id: eventId, client_email: mlEmail, expires_hours: 72 });
-      setMlEmail(''); load(); toast.success('Magic link created!');
+      await api.post(`/api/events/${eventId}/magic-link`, { event_id: eventId, client_email: '', expires_hours: 72 });
+      load(); toast.success('Magic link created!');
     } catch (e) { toast.error(e.message); }
   };
 
@@ -295,7 +295,7 @@ export default function EventDetail() {
             </div>
           )}
           <div style={{ display: 'flex', gap: 4, marginTop: 14, overflowX: 'auto' }}>
-            {TABS.filter(t => (t.id !== 'portal' && t.id !== 'nudge') || isPro).map(t => (
+            {TABS.filter(t => t.id !== 'nudge' || isPro).map(t => (
               <button key={t.id} data-testid={`tab-${t.id}`} className={`ec-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
                 {t.icon} {t.label} {(t.id === 'portal' || t.id === 'nudge') && <Crown size={10} />}
@@ -369,9 +369,8 @@ export default function EventDetail() {
           )}
 
           {/* ── CLIENT PORTAL ── */}
-          {tab === 'portal' && isPro && (
-            <PortalTab mlEmail={mlEmail} setMlEmail={setMlEmail} generateMagicLink={generateMagicLink}
-              magicLinks={magicLinks} copyPortalLink={copyPortalLink} load={load} />
+          {tab === 'portal' && (
+            <PortalTab eventId={eventId} magicLinks={magicLinks} load={load} isPro={isPro} event={event} />
           )}
 
           {/* ── SMART NUDGE ── */}
@@ -2233,40 +2232,6 @@ function SeatingTab({ seating, guests, unassignedGuests, editingTable, setEditin
               );
             })}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════
-   CLIENT PORTAL TAB
-   ═══════════════════════════════════════════════════ */
-function PortalTab({ mlEmail, setMlEmail, generateMagicLink, magicLinks, copyPortalLink, load }) {
-  return (
-    <div>
-      <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Client Portal <span className="ec-badge ec-badge-blue"><Crown size={10} /> Pro</span></h2>
-      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>Generate read-only links for clients to view event progress.</p>
-      <div className="ec-glass" style={{ padding: 18, marginBottom: 20, borderRadius: 14 }}>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input data-testid="magic-link-email" className="ec-input" placeholder="Client email (optional)" value={mlEmail} onChange={e => setMlEmail(e.target.value)} />
-          <button data-testid="generate-magic-link-btn" onClick={generateMagicLink} className="ec-btn ec-btn-primary"><Link2 size={14} /> Generate Link</button>
-        </div>
-      </div>
-      {magicLinks.length > 0 && (
-        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
-          <table className="ec-table"><thead><tr><th>Created</th><th>Client</th><th>Expires</th><th>Views</th><th></th></tr></thead><tbody>
-            {magicLinks.map(l => <tr key={l.link_id}>
-              <td style={{ fontSize: 12 }}>{new Date(l.created_at).toLocaleString()}</td>
-              <td>{l.client_email || '-'}</td>
-              <td style={{ fontSize: 12 }}>{new Date(l.expires_at).toLocaleString()}</td>
-              <td style={{ fontFamily: 'var(--font-mono)' }}>{l.used_count}</td>
-              <td style={{ display: 'flex', gap: 6 }}>
-                <button data-testid={`copy-link-${l.link_id}`} onClick={() => copyPortalLink(l.token)} className="ec-btn ec-btn-ghost" style={{ padding: 4 }}><Copy size={13} /></button>
-                <button onClick={async () => { await api.del(`/api/magic-link/${l.link_id}`); load(); }} className="ec-btn ec-btn-ghost" style={{ padding: 4, color: 'var(--error)' }}><Trash2 size={13} /></button>
-              </td>
-            </tr>)}
-          </tbody></table>
         </div>
       )}
     </div>

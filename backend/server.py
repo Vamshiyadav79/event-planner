@@ -1,5 +1,6 @@
-from fastapi import FastAPI, HTTPException, Depends, Request, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Depends, Request, BackgroundTasks, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
@@ -12,11 +13,16 @@ import uuid
 import secrets
 import asyncio
 import resend
+import base64
 
 load_dotenv()
 
 app = FastAPI(title="EventCraft API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 MONGO_URL = os.environ.get("MONGO_URL")
 DB_NAME = os.environ.get("DB_NAME")
@@ -126,6 +132,22 @@ class MagicLinkCreate(BaseModel):
     event_id: str
     client_email: str = ""
     expires_hours: int = 72
+    show_budget: bool = True
+    show_guests: bool = True
+    show_timeline: bool = True
+    password: str = ""
+    cover_photo_url: str = ""
+
+class PortalSettingsUpdate(BaseModel):
+    show_budget: Optional[bool] = None
+    show_guests: Optional[bool] = None
+    show_timeline: Optional[bool] = None
+    password: Optional[str] = None
+    expires_at: Optional[str] = None
+    cover_photo_url: Optional[str] = None
+
+class PortalPasswordVerify(BaseModel):
+    password: str
 
 class NudgeCreate(BaseModel):
     event_id: str
@@ -656,18 +678,27 @@ def create_magic_link(event_id: str, data: MagicLinkCreate, user=Depends(get_use
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(hours=data.expires_hours)).isoformat()
+    hashed_pw = pwd_context.hash(data.password) if data.password else ""
     link = {
         "link_id": str(uuid.uuid4()), "event_id": event_id, "user_id": user["user_id"],
         "token": token, "client_email": data.client_email,
         "created_at": now.isoformat(), "expires_at": expires, "used_count": 0,
+        "views": 0,
+        "show_budget": data.show_budget, "show_guests": data.show_guests,
+        "show_timeline": data.show_timeline,
+        "password_hash": hashed_pw,
+        "has_password": bool(data.password),
+        "cover_photo_url": data.cover_photo_url,
     }
     db.magic_links.insert_one(link)
     link.pop("_id", None)
+    link.pop("password_hash", None)
     return link
 
 @app.get("/api/events/{event_id}/magic-links")
 def get_magic_links(event_id: str, user=Depends(get_user_from_header)):
-    return list(db.magic_links.find({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0}))
+    links = list(db.magic_links.find({"event_id": event_id, "user_id": user["user_id"]}, {"_id": 0, "password_hash": 0}))
+    return links
 
 @app.delete("/api/magic-link/{link_id}")
 def revoke_magic_link(link_id: str, user=Depends(get_user_from_header)):
@@ -683,16 +714,104 @@ def get_portal_data(token: str):
         raise HTTPException(status_code=404, detail="Invalid or expired link")
     if datetime.now(timezone.utc).isoformat() > link["expires_at"]:
         raise HTTPException(status_code=410, detail="This link has expired")
-    db.magic_links.update_one({"token": token}, {"$inc": {"used_count": 1}})
+    if link.get("has_password"):
+        return {
+            "password_required": True,
+            "event_title": db.events.find_one({"event_id": link["event_id"]}, {"_id": 0, "title": 1, "event_type": 1}).get("title", "Event"),
+            "cover_photo_url": link.get("cover_photo_url", ""),
+        }
+    return _build_portal_response(link)
+
+@app.post("/api/portal/{token}/verify-password")
+def verify_portal_password(token: str, data: PortalPasswordVerify):
+    link = db.magic_links.find_one({"token": token}, {"_id": 0})
+    if not link:
+        raise HTTPException(status_code=404, detail="Invalid or expired link")
+    if datetime.now(timezone.utc).isoformat() > link["expires_at"]:
+        raise HTTPException(status_code=410, detail="This link has expired")
+    if not link.get("password_hash") or not pwd_context.verify(data.password, link["password_hash"]):
+        raise HTTPException(status_code=403, detail="Incorrect password")
+    return _build_portal_response(link)
+
+def _build_portal_response(link):
+    db.magic_links.update_one({"token": link["token"]}, {"$inc": {"views": 1}})
     eid = link["event_id"]
     event = db.events.find_one({"event_id": eid}, {"_id": 0})
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
+    planner = db.users.find_one({"user_id": link["user_id"]}, {"_id": 0, "name": 1, "default_currency": 1})
+    planner_name = planner.get("name", "") if planner else ""
+    planner_currency = planner.get("default_currency", "USD") if planner else "USD"
+    response = {
+        "event": event,
+        "planner_name": planner_name,
+        "currency": planner_currency,
+        "cover_photo_url": link.get("cover_photo_url", ""),
+        "show_budget": link.get("show_budget", True),
+        "show_guests": link.get("show_guests", True),
+        "show_timeline": link.get("show_timeline", True),
+    }
     vendors = list(db.vendors.find({"event_id": eid}, {"_id": 0}))
-    budget = list(db.budget_items.find({"event_id": eid}, {"_id": 0}))
-    guests = list(db.guests.find({"event_id": eid}, {"_id": 0, "email": 0, "phone": 0}))
-    tasks = list(db.tasks.find({"event_id": eid}, {"_id": 0}))
-    return {"event": event, "vendors": vendors, "budget": budget, "guests": guests, "tasks": tasks, "planner_name": db.users.find_one({"user_id": link["user_id"]}, {"_id": 0, "name": 1}).get("name", "")}
+    for v in vendors:
+        v.pop("contact_email", None)
+        v.pop("contact_phone", None)
+        v.pop("notes", None)
+        v.pop("user_id", None)
+    response["vendors"] = vendors
+    if link.get("show_budget", True):
+        budget = list(db.budget_items.find({"event_id": eid}, {"_id": 0, "user_id": 0, "notes": 0}))
+        response["budget"] = budget
+    if link.get("show_guests", True):
+        guests = list(db.guests.find({"event_id": eid}, {"_id": 0, "user_id": 0, "email": 0, "phone": 0, "notes": 0}))
+        response["guests"] = guests
+    if link.get("show_timeline", True):
+        tasks = list(db.tasks.find({"event_id": eid}, {"_id": 0, "user_id": 0, "ai_reminder": 0}))
+        response["tasks"] = tasks
+    return response
+
+@app.patch("/api/events/{event_id}/portal-settings/{link_id}")
+def update_portal_settings(event_id: str, link_id: str, data: PortalSettingsUpdate, user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "magic_links")
+    link = db.magic_links.find_one({"link_id": link_id, "event_id": event_id, "user_id": user["user_id"]})
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found")
+    updates = {}
+    if data.show_budget is not None:
+        updates["show_budget"] = data.show_budget
+    if data.show_guests is not None:
+        updates["show_guests"] = data.show_guests
+    if data.show_timeline is not None:
+        updates["show_timeline"] = data.show_timeline
+    if data.password is not None:
+        updates["password_hash"] = pwd_context.hash(data.password) if data.password else ""
+        updates["has_password"] = bool(data.password)
+    if data.expires_at is not None:
+        updates["expires_at"] = data.expires_at
+    if data.cover_photo_url is not None:
+        updates["cover_photo_url"] = data.cover_photo_url
+    if updates:
+        db.magic_links.update_one({"link_id": link_id}, {"$set": updates})
+    updated = db.magic_links.find_one({"link_id": link_id}, {"_id": 0, "password_hash": 0})
+    return updated
+
+@app.post("/api/events/{event_id}/cover-photo")
+async def upload_cover_photo(event_id: str, file: UploadFile = File(...), user=Depends(get_user_from_header)):
+    check_feature(user["user_id"], "magic_links")
+    event = db.events.find_one({"event_id": event_id, "user_id": user["user_id"]})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    ext = file.filename.split(".")[-1].lower() if "." in file.filename else "jpg"
+    if ext not in ("jpg", "jpeg", "png", "webp"):
+        raise HTTPException(status_code=400, detail="Invalid file type. Use jpg, png, or webp.")
+    filename = f"{event_id}_{uuid.uuid4().hex[:8]}.{ext}"
+    filepath = os.path.join(UPLOAD_DIR, filename)
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large. Max 5MB.")
+    with open(filepath, "wb") as f:
+        f.write(content)
+    url = f"/api/uploads/{filename}"
+    return {"url": url}
 
 # ── AI Assistant ──────────────────────────────────────────
 
