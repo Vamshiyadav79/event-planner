@@ -984,6 +984,11 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
   };
 
   const getBadgeColor = (item) => {
+    const status = item.payment_status;
+    if (status === 'paid') return 'ec-badge-green';
+    if (status === 'partial') return 'ec-badge-yellow';
+    if (status === 'unpaid') return 'ec-badge-red';
+    // Computed fallback
     const paid = item.amount_paid || 0;
     const actual = item.actual_cost || 0;
     if (actual === 0) return 'ec-badge-gray';
@@ -993,6 +998,11 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
   };
 
   const getBadgeLabel = (item) => {
+    const status = item.payment_status;
+    if (status === 'paid') return 'Paid';
+    if (status === 'partial') return 'Partial';
+    if (status === 'unpaid') return 'Unpaid';
+    // Computed fallback
     const paid = item.amount_paid || 0;
     const actual = item.actual_cost || 0;
     if (actual === 0) return 'N/A';
@@ -1056,7 +1066,7 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
       {budget.length === 0 ? (
         <EmptyState icon={<DollarSign size={32} />} title="No budget items yet" desc="Add your first budget item to start tracking costs." />
       ) : (
-        <div className="ec-glass" style={{ overflow: 'hidden', borderRadius: 14 }}>
+        <div className="ec-glass" style={{ borderRadius: 14 }}>
           <table className="ec-table">
             <thead>
               <tr>
@@ -1109,15 +1119,11 @@ function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget, setEditingBudg
                     <td><span data-testid={`budget-status-${item.item_id}`}
                       className={`ec-badge ${getBadgeColor(item)}`}
                       style={{ cursor: 'pointer', userSelect: 'none' }}
-                      title={getBadgeLabel(item) !== 'Paid' && (item.actual_cost || 0) > 0 ? 'Click to mark as fully paid' : undefined}
+                      title="Click to cycle status"
                       onClick={() => {
                         const label = getBadgeLabel(item);
-                        const actual = item.actual_cost || 0;
-                        if (actual === 0) return;
-                        if (label === 'Paid') return;
-                        if (window.confirm(`Mark as fully paid? This will set Paid to ${fmt(actual)}.`)) {
-                          patchBudget(item.item_id, { amount_paid: actual });
-                        }
+                        const next = label === 'Unpaid' ? 'partial' : label === 'Partial' ? 'paid' : 'unpaid';
+                        patchBudget(item.item_id, { payment_status: next });
                       }}>{getBadgeLabel(item)}</span></td>
                     <td>
                       <div style={{ display: 'flex', gap: 4 }}>
@@ -1160,6 +1166,22 @@ function PaidCell({ item, patchBudget, fmt }) {
   if (editing) {
     return (
       <div style={{ position: 'relative' }}>
+        {error && (
+          <div data-testid={`paid-error-${item.item_id}`} style={{
+            position: 'absolute', bottom: '100%', left: '50%', transform: 'translateX(-50%)',
+            marginBottom: 6, zIndex: 50, pointerEvents: 'none',
+            background: 'var(--error)', borderRadius: 8,
+            padding: '6px 12px', fontSize: 11, color: '#fff', whiteSpace: 'nowrap',
+            fontWeight: 600, boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+          }}>
+            Cannot exceed actual cost
+            <div style={{
+              position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)',
+              width: 0, height: 0, borderLeft: '5px solid transparent',
+              borderRight: '5px solid transparent', borderTop: '5px solid var(--error)',
+            }} />
+          </div>
+        )}
         <input data-testid={`paid-input-${item.item_id}`}
           className="ec-inline-edit" type="number" min="0" step="any" autoFocus
           value={value} onChange={e => { setValue(e.target.value); setError(parseFloat(e.target.value) > actual && actual > 0); }}
@@ -1168,18 +1190,8 @@ function PaidCell({ item, patchBudget, fmt }) {
           style={{
             width: 100, fontFamily: 'var(--font-mono)', fontSize: 13,
             borderColor: error ? 'var(--error)' : undefined,
-            boxShadow: error ? '0 0 0 2px rgba(239,68,68,0.2)' : undefined,
+            boxShadow: error ? '0 0 0 2px rgba(239,68,68,0.3)' : undefined,
           }} />
-        {error && (
-          <div data-testid={`paid-error-${item.item_id}`} style={{
-            position: 'absolute', top: '100%', left: 0, marginTop: 2, zIndex: 10,
-            background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6,
-            padding: '4px 8px', fontSize: 10, color: '#dc2626', whiteSpace: 'nowrap',
-            fontWeight: 500,
-          }}>
-            Cannot pay more than the actual cost
-          </div>
-        )}
       </div>
     );
   }
