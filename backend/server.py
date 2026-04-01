@@ -936,20 +936,20 @@ async def send_nudge(event_id: str, data: NudgeCreate, background_tasks: Backgro
     nudge_id = str(uuid.uuid4())
     results = []
     if data.nudge_type == "rsvp_reminder":
-        guests = list(db.guests.find({"event_id": event_id, "rsvp_status": "pending", "email": {"$ne": ""}}, {"_id": 0}))
+        guests = list(db.guests.find({"event_id": event_id, "email": {"$ne": ""}}, {"_id": 0}))
         if data.target_ids:
             guests = [g for g in guests if g["guest_id"] in data.target_ids]
         for g in guests:
-            msg = data.message or f"Hi {g['name']}, you're invited to {event['title']}! Please RSVP at your earliest convenience."
-            background_tasks.add_task(send_nudge_email, g["email"], f"RSVP Reminder: {event['title']}", msg, planner.get("name", ""))
+            personalized = (data.message or f"Hi {g['name']}, you're invited to {event['title']}! Please RSVP at your earliest convenience.").replace("{name}", g["name"]).replace("{Name}", g["name"])
+            background_tasks.add_task(send_nudge_email, g["email"], f"RSVP Reminder: {event['title']}", personalized, planner.get("name", ""))
             results.append({"id": g["guest_id"], "name": g["name"], "email": g["email"], "status": "sent"})
     elif data.nudge_type == "vendor_contract":
-        vendors = list(db.vendors.find({"event_id": event_id, "status": "pending", "contact_email": {"$ne": ""}}, {"_id": 0}))
+        vlist = list(db.vendors.find({"event_id": event_id, "contact_email": {"$ne": ""}}, {"_id": 0}))
         if data.target_ids:
-            vendors = [v for v in vendors if v["vendor_id"] in data.target_ids]
-        for v in vendors:
-            msg = data.message or f"Hi {v['name']}, this is a reminder regarding your contract for {event['title']}. Please confirm your availability."
-            background_tasks.add_task(send_nudge_email, v["contact_email"], f"Contract Reminder: {event['title']}", msg, planner.get("name", ""))
+            vlist = [v for v in vlist if v["vendor_id"] in data.target_ids]
+        for v in vlist:
+            personalized = (data.message or f"Hi {v['name']}, this is a reminder regarding your contract for {event['title']}. Please confirm your availability.").replace("{name}", v["name"]).replace("{Name}", v["name"])
+            background_tasks.add_task(send_nudge_email, v["contact_email"], f"Contract Reminder: {event['title']}", personalized, planner.get("name", ""))
             results.append({"id": v["vendor_id"], "name": v["name"], "email": v["contact_email"], "status": "sent"})
     # In-app notification
     for target in results:
