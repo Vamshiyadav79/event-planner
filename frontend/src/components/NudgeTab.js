@@ -376,15 +376,29 @@ export default function NudgeTab({ eventId, guests, vendors, event }) {
                           {n.recurrence === 'once' ? (
                             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Once</span>
                           ) : (
-                            <span style={{
-                              display: 'flex', alignItems: 'center', gap: 4, fontSize: 11,
-                              color: n.active && !responded ? '#d97706' : 'var(--text-muted)',
-                            }}>
-                              <RefreshCw size={10} />
-                              {n.recurrence === 'every_3_days' ? 'Every 3 days' : 'Weekly'}
-                              {responded && <span style={{ color: 'var(--success)', fontWeight: 600 }}> (stopped)</span>}
-                              {n.active && !responded && <span style={{ color: '#d97706', fontWeight: 600 }}> (active)</span>}
-                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span style={{
+                                display: 'flex', alignItems: 'center', gap: 4, fontSize: 11,
+                                color: n.active && !responded ? '#d97706' : 'var(--text-muted)',
+                              }}>
+                                <RefreshCw size={10} />
+                                {n.recurrence === 'every_3_days' ? 'Every 3 days' : 'Weekly'}
+                                {responded && <span style={{ color: 'var(--success)', fontWeight: 600 }}> (stopped)</span>}
+                                {n.active && !responded && <span style={{ color: '#d97706', fontWeight: 600 }}> (active)</span>}
+                              </span>
+                              {n.active && !responded && n.last_sent_at && (
+                                <span data-testid={`next-send-${n.nudge_id}`} style={{ fontSize: 9, color: 'var(--text-muted)' }}>
+                                  Next: {(() => {
+                                    const last = new Date(n.last_sent_at);
+                                    const next = n.recurrence === 'every_3_days'
+                                      ? new Date(last.getTime() + 3 * 86400000)
+                                      : new Date(last.getTime() + 7 * 86400000);
+                                    return next.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                                  })()}
+                                  {n.send_count > 1 && ` · Sent ${n.send_count}x`}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td style={{ padding: '10px 14px' }}>

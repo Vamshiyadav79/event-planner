@@ -4,7 +4,8 @@ import { motion } from 'framer-motion';
 import {
   DollarSign, Plus, Edit3, Save, Trash2, Target,
   CircleDollarSign, Wallet, CreditCard, Package,
-  MapPin, UtensilsCrossed, Music, Flower2, Camera, Truck, Users
+  MapPin, UtensilsCrossed, Music, Flower2, Camera, Truck, Users,
+  FileText, ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { EmptyState, FI, FS } from '../shared/FormHelpers';
@@ -77,6 +78,8 @@ export default function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget,
   const budgetCap = event.budget_total || tE || 1;
   const [editingTotal, setEditingTotal] = useState(false);
   const [totalValue, setTotalValue] = useState('');
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateLoading, setTemplateLoading] = useState(false);
 
   const saveTotalBudget = async () => {
     const val = parseFloat(totalValue);
@@ -86,6 +89,17 @@ export default function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget,
       load(); setEditingTotal(false);
       toast.success('Total budget updated');
     } catch (e) { toast.error(e.message); }
+  };
+
+  const applyTemplate = async (eventType) => {
+    setTemplateLoading(true);
+    try {
+      const result = await api.post(`/api/events/${eventId}/apply-template`, { event_type: eventType });
+      load();
+      setTemplateOpen(false);
+      toast.success(`Template applied: ${result.budget_added} budget items added (${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(result.total_estimated)} estimated)`);
+    } catch (e) { toast.error(e.message); }
+    finally { setTemplateLoading(false); }
   };
 
   const getBadgeColor = (item) => {
@@ -164,7 +178,48 @@ export default function BudgetTab({ budget, tE, tA, tPaid, event, editingBudget,
       {/* Budget Items Table */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <h2 style={{ fontSize: 15, fontWeight: 700 }}>Budget Items ({budget.length})</h2>
-        <button data-testid="add-budget-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Item</button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {/* Apply Template Dropdown */}
+          <div style={{ position: 'relative' }}>
+            <button data-testid="apply-template-btn" onClick={() => setTemplateOpen(!templateOpen)}
+              className="ec-btn ec-btn-secondary" disabled={templateLoading}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, opacity: templateLoading ? 0.6 : 1 }}>
+              <FileText size={13} /> Template <ChevronDown size={11} style={{ transition: 'transform 0.15s', transform: templateOpen ? 'rotate(180deg)' : 'none' }} />
+            </button>
+            {templateOpen && (
+              <div data-testid="template-dropdown" style={{
+                position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 50,
+                background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.2)', overflow: 'hidden', minWidth: 180,
+              }}>
+                <p style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', padding: '8px 12px 4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Quick-Add by Event Type</p>
+                {[
+                  { type: 'wedding', label: 'Wedding', items: '8 items' },
+                  { type: 'corporate', label: 'Corporate', items: '7 items' },
+                  { type: 'birthday', label: 'Birthday', items: '6 items' },
+                  { type: 'conference', label: 'Conference', items: '7 items' },
+                  { type: 'social', label: 'Social', items: '5 items' },
+                  { type: 'custom', label: 'Custom / Basic', items: '3 items' },
+                ].map(t => (
+                  <button key={t.type} data-testid={`template-option-${t.type}`}
+                    onClick={() => applyTemplate(t.type)}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                      width: '100%', padding: '8px 12px', border: 'none', background: 'transparent',
+                      cursor: 'pointer', fontSize: 12, color: 'var(--text)', textAlign: 'left',
+                      fontFamily: 'var(--font)', transition: 'background 0.1s',
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                    <span style={{ fontWeight: 500 }}>{t.label}</span>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.items}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button data-testid="add-budget-btn" onClick={onAdd} className="ec-btn ec-btn-primary"><Plus size={14} /> Add Item</button>
+        </div>
       </div>
       {budget.length === 0 ? (
         <EmptyState icon={<DollarSign size={32} />} title="No budget items yet" desc="Add your first budget item to start tracking costs." />
