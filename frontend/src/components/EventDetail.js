@@ -49,6 +49,31 @@ const BUDGET_ICONS = {
   Marketing: <CircleDollarSign size={14} />, Staffing: <Users size={14} />, Miscellaneous: <Package size={14} />,
 };
 const PAYMENT_METHODS = ['', 'Credit Card', 'Bank Transfer', 'Cash', 'Check', 'PayPal', 'Venmo', 'Other'];
+const COUNTRY_CODES = [
+  { dial: '+1', code: 'US' }, { dial: '+1', code: 'CA' }, { dial: '+44', code: 'GB' },
+  { dial: '+91', code: 'IN' }, { dial: '+971', code: 'AE' }, { dial: '+966', code: 'SA' },
+  { dial: '+974', code: 'QA' }, { dial: '+973', code: 'BH' }, { dial: '+968', code: 'OM' },
+  { dial: '+965', code: 'KW' }, { dial: '+61', code: 'AU' }, { dial: '+64', code: 'NZ' },
+  { dial: '+33', code: 'FR' }, { dial: '+49', code: 'DE' }, { dial: '+39', code: 'IT' },
+  { dial: '+34', code: 'ES' }, { dial: '+351', code: 'PT' }, { dial: '+31', code: 'NL' },
+  { dial: '+32', code: 'BE' }, { dial: '+41', code: 'CH' }, { dial: '+43', code: 'AT' },
+  { dial: '+46', code: 'SE' }, { dial: '+47', code: 'NO' }, { dial: '+45', code: 'DK' },
+  { dial: '+358', code: 'FI' }, { dial: '+48', code: 'PL' }, { dial: '+420', code: 'CZ' },
+  { dial: '+353', code: 'IE' }, { dial: '+30', code: 'GR' }, { dial: '+90', code: 'TR' },
+  { dial: '+7', code: 'RU' }, { dial: '+380', code: 'UA' }, { dial: '+40', code: 'RO' },
+  { dial: '+36', code: 'HU' }, { dial: '+86', code: 'CN' }, { dial: '+81', code: 'JP' },
+  { dial: '+82', code: 'KR' }, { dial: '+65', code: 'SG' }, { dial: '+60', code: 'MY' },
+  { dial: '+66', code: 'TH' }, { dial: '+63', code: 'PH' }, { dial: '+62', code: 'ID' },
+  { dial: '+84', code: 'VN' }, { dial: '+852', code: 'HK' }, { dial: '+886', code: 'TW' },
+  { dial: '+880', code: 'BD' }, { dial: '+92', code: 'PK' }, { dial: '+94', code: 'LK' },
+  { dial: '+977', code: 'NP' }, { dial: '+55', code: 'BR' }, { dial: '+52', code: 'MX' },
+  { dial: '+54', code: 'AR' }, { dial: '+57', code: 'CO' }, { dial: '+56', code: 'CL' },
+  { dial: '+51', code: 'PE' }, { dial: '+593', code: 'EC' }, { dial: '+27', code: 'ZA' },
+  { dial: '+234', code: 'NG' }, { dial: '+254', code: 'KE' }, { dial: '+233', code: 'GH' },
+  { dial: '+20', code: 'EG' }, { dial: '+212', code: 'MA' }, { dial: '+216', code: 'TN' },
+  { dial: '+255', code: 'TZ' }, { dial: '+256', code: 'UG' }, { dial: '+251', code: 'ET' },
+  { dial: '+972', code: 'IL' }, { dial: '+962', code: 'JO' }, { dial: '+961', code: 'LB' },
+];
 const PRIORITY_OPTIONS = ['low', 'medium', 'high', 'urgent'];
 const TABLE_SHAPES = ['round', 'rectangle', 'square', 'oval'];
 
@@ -747,15 +772,7 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
                 color: 'var(--text)', fontFamily: 'var(--font)', outline: 'none', cursor: 'pointer',
                 minWidth: 72,
               }}>
-              <option value="+1">+1 US</option>
-              <option value="+44">+44 UK</option>
-              <option value="+91">+91 IN</option>
-              <option value="+971">+971 AE</option>
-              <option value="+61">+61 AU</option>
-              <option value="+33">+33 FR</option>
-              <option value="+49">+49 DE</option>
-              <option value="+86">+86 CN</option>
-              <option value="+81">+81 JP</option>
+              {COUNTRY_CODES.map(c => <option key={c.code + c.dial} value={c.dial}>{c.dial} {c.code}</option>)}
             </select>
             <input data-testid="vendor-phone-input" className="ec-input" type="tel"
               placeholder={local._phoneCode === '+91' ? 'XXXXX-XXXXX' : '(555) 000-0000'}
