@@ -70,7 +70,7 @@ export default function EventDetail() {
   const [ef, setEf] = useState({});
 
   const [modal, setModal] = useState(null);
-  const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'inquiry', notes: '' });
+  const [vf, setVf] = useState({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: '', status: 'inquiry', notes: '' });
   const [bf, setBf] = useState({ category: 'Venue', description: '', estimated_cost: 0, actual_cost: 0, amount_paid: 0, payment_method: '', notes: '' });
   const [gf, setGf] = useState({ name: '', email: '', phone: '', rsvp_status: 'pending', meal_preference: '', dependents: [], notes: '' });
   const [tf, setTf] = useState({ title: '', description: '', due_date: '', priority: 'medium', status: 'pending', assigned_to: '', ai_reminder: false });
@@ -125,7 +125,7 @@ export default function EventDetail() {
         });
       }
       setModal(null);
-      setVf({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: 0, status: 'inquiry', notes: '' });
+      setVf({ name: '', category: 'Venue', contact_email: '', contact_phone: '', cost: '', status: 'inquiry', notes: '' });
       load();
       toast.success('Vendor added');
     } catch (err) { toast.error(err.message); }
@@ -540,9 +540,14 @@ function VendorsTab({ vendors, event, editingVendor, setEditingVendor, patchVend
 function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
   const nameRef = useRef(null);
   const hasFocused = useRef(false);
-  const [local, setLocal] = useState({ ...vf });
+  const [local, setLocal] = useState({ ...vf, cost: vf.cost || '' });
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const PHONE_DIGITS_ONLY = /[^0-9]/g;
 
   useEffect(() => {
     if (!hasFocused.current) { nameRef.current?.focus(); hasFocused.current = true; }
@@ -569,16 +574,68 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
     }));
     setSearchOpen(false);
     setSearchQuery('');
+    setEmailError('');
+    setPhoneError('');
     toast.success(`Autofilled from ${sv.name}`);
   };
 
+  // Phone formatting
+  const formatPhone = (raw, code) => {
+    const digits = raw.replace(PHONE_DIGITS_ONLY, '');
+    if (code === '+1') {
+      if (digits.length <= 3) return digits;
+      if (digits.length <= 6) return `(${digits.slice(0,3)}) ${digits.slice(3)}`;
+      return `(${digits.slice(0,3)}) ${digits.slice(3,6)}-${digits.slice(6,10)}`;
+    }
+    if (code === '+91') {
+      if (digits.length <= 5) return digits;
+      return `${digits.slice(0,5)}-${digits.slice(5,10)}`;
+    }
+    // Generic: group in chunks of 3-4
+    if (digits.length <= 4) return digits;
+    if (digits.length <= 7) return `${digits.slice(0,3)} ${digits.slice(3)}`;
+    return `${digits.slice(0,3)} ${digits.slice(3,6)} ${digits.slice(6,10)}`;
+  };
+
+  const handlePhoneChange = (raw) => {
+    const digits = raw.replace(PHONE_DIGITS_ONLY, '');
+    const code = local._phoneCode || '+1';
+    const formatted = formatPhone(digits, code);
+    setLocal({ ...local, contact_phone: formatted, _phoneDigits: digits });
+    if (digits.length > 0 && digits.length < 7) {
+      setPhoneError('Phone number too short');
+    } else if (digits.length > 15) {
+      setPhoneError('Phone number too long');
+    } else {
+      setPhoneError('');
+    }
+  };
+
+  const handleEmailChange = (val) => {
+    setLocal({ ...local, contact_email: val });
+    if (val && !EMAIL_RE.test(val)) {
+      setEmailError('Invalid email format');
+    } else {
+      setEmailError('');
+    }
+  };
+
+  const isValid = local.name && !emailError && !phoneError;
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSubmit(local);
+    if (!isValid) return;
+    const submitData = { ...local, cost: parseFloat(local.cost) || 0 };
+    if (submitData._phoneCode) {
+      submitData.contact_phone = submitData.contact_phone ? `${submitData._phoneCode} ${submitData.contact_phone}` : '';
+    }
+    delete submitData._phoneCode;
+    delete submitData._phoneDigits;
+    onSubmit(submitData);
   };
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(e); } }}>
+    <form onSubmit={handleSubmit} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && isValid) { e.preventDefault(); handleSubmit(e); } }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
           <Users size={18} />
@@ -652,19 +709,68 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
         {/* Cost */}
         <div>
           <label className="ec-label">Cost</label>
-          <input data-testid="vendor-cost-input" className="ec-input" type="number" value={local.cost}
-            onChange={e => setLocal({ ...local, cost: parseFloat(e.target.value) || 0 })} />
-          {local.cost > 0 && (
+          <input data-testid="vendor-cost-input" className="ec-input" type="number" min="0" step="any"
+            placeholder="0"
+            value={local.cost}
+            onChange={e => setLocal({ ...local, cost: e.target.value })} />
+          {(parseFloat(local.cost) || 0) > 0 && (
             <p style={{ fontSize: 10, color: 'var(--accent)', marginTop: 3, fontWeight: 500 }}>
-              This will auto-sync a {local.cost.toLocaleString()} line item to your Budget
+              This will auto-sync a {(parseFloat(local.cost) || 0).toLocaleString()} line item to your Budget
             </p>
           )}
         </div>
 
-        {/* Email + Phone */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <FI l="Email" v={local.contact_email} s={v => setLocal({...local, contact_email: v})} tid="vendor-email-input" />
-          <FI l="Phone" v={local.contact_phone} s={v => setLocal({...local, contact_phone: v})} tid="vendor-phone-input" />
+        {/* Email */}
+        <div>
+          <label className="ec-label">Email</label>
+          <input data-testid="vendor-email-input" className="ec-input" type="email"
+            placeholder="vendor@example.com"
+            value={local.contact_email}
+            onChange={e => handleEmailChange(e.target.value)}
+            style={emailError ? { borderColor: 'var(--error)', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : {}} />
+          {emailError && (
+            <p data-testid="vendor-email-error" style={{ fontSize: 10, color: 'var(--error)', marginTop: 3, fontWeight: 500 }}>
+              {emailError}
+            </p>
+          )}
+        </div>
+
+        {/* Phone with country code */}
+        <div>
+          <label className="ec-label">Phone</label>
+          <div style={{ display: 'flex', gap: 0 }}>
+            <select data-testid="vendor-phone-code" value={local._phoneCode || '+1'}
+              onChange={e => setLocal({ ...local, _phoneCode: e.target.value })}
+              style={{
+                background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRight: 'none',
+                borderRadius: '8px 0 0 8px', padding: '8px 4px', fontSize: 12, fontWeight: 600,
+                color: 'var(--text)', fontFamily: 'var(--font)', outline: 'none', cursor: 'pointer',
+                minWidth: 72,
+              }}>
+              <option value="+1">+1 US</option>
+              <option value="+44">+44 UK</option>
+              <option value="+91">+91 IN</option>
+              <option value="+971">+971 AE</option>
+              <option value="+61">+61 AU</option>
+              <option value="+33">+33 FR</option>
+              <option value="+49">+49 DE</option>
+              <option value="+86">+86 CN</option>
+              <option value="+81">+81 JP</option>
+            </select>
+            <input data-testid="vendor-phone-input" className="ec-input" type="tel"
+              placeholder={local._phoneCode === '+91' ? 'XXXXX-XXXXX' : '(555) 000-0000'}
+              value={local.contact_phone}
+              onChange={e => handlePhoneChange(e.target.value)}
+              style={{
+                borderRadius: '0 8px 8px 0', borderLeft: 'none',
+                ...(phoneError ? { borderColor: 'var(--error)', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : {}),
+              }} />
+          </div>
+          {phoneError && (
+            <p data-testid="vendor-phone-error" style={{ fontSize: 10, color: 'var(--error)', marginTop: 3, fontWeight: 500 }}>
+              {phoneError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -673,7 +779,11 @@ function AddVendorModal({ vf, setVf, savedVendors, onSubmit, onCancel }) {
         <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Enter to add · Esc to cancel</span>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" onClick={onCancel} className="ec-btn ec-btn-secondary">Cancel</button>
-          <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary"><Plus size={14} /> Add Vendor</button>
+          <button type="submit" data-testid="modal-submit-btn" className="ec-btn ec-btn-primary"
+            disabled={!isValid}
+            style={{ opacity: isValid ? 1 : 0.5 }}>
+            <Plus size={14} /> Add Vendor
+          </button>
         </div>
       </div>
     </form>
