@@ -22,7 +22,7 @@ TEST_EVENT_ID = "51eb6a08-bdcc-4f06-8f5f-7018f35d2ece"
 
 # Pre-created tokens from review request
 TOKEN_NO_PASSWORD = "NSESzzLrnA-AEbRrOokPhAX_dY1c49JQPcE7Vs84XbU"
-TOKEN_WITH_PASSWORD = "s5Q-e-iMJp_ht1BqRBsO0sVKfAZ_oTFcyfmxrbUqB2s"
+TOKEN_WITH_process.env.PASSWORD or secrets manager
 PASSWORD_FOR_TOKEN = "secret123"
 
 
