@@ -21,7 +21,8 @@ TEST_PASSWORD = "Test1234"
 TEST_EVENT_ID = "51eb6a08-bdcc-4f06-8f5f-7018f35d2ece"
 
 # Pre-created tokens from review request
-TOKEN_NO_PASSWORD = "NSESzzLrnA-AEbRrOokPhAX_dY1c49JQPcE7Vs84XbU"
+# Loaded from environment. Set TOKEN_NO_PASSWORD before running.
+TOKEN_NO_PASSWORD = os.getenv('TOKEN_NO_PASSWORD')
 TOKEN_WITH_PASSWORD = "s5Q-e-iMJp_ht1BqRBsO0sVKfAZ_oTFcyfmxrbUqB2s"
 PASSWORD_FOR_TOKEN = "secret123"
 
